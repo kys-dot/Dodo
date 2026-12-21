@@ -30,7 +30,7 @@ label{display:block;font-size:14px;font-weight:600;color:var(--sl);margin-bottom
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
-<body>
+<body class="pal">
 
 <style>
 #lock{position:fixed;inset:0;background:var(--y);color:#101418;z-index:50;display:flex;align-items:center;justify-content:center;padding:24px}
@@ -58,7 +58,7 @@ dialog{border:0;border-radius:18px;padding:0;width:min(560px,calc(100% - 20px));
 <a href="#hoy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Hoy</a>
 <a href="#movs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Movimientos</a>
 <a href="#analisis"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Análisis</a>
-<a href="#plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Plan</a>
+<a href="#metas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>Metas</a>
 <a href="#mas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>Más</a>
 </div></nav>
 
@@ -126,12 +126,12 @@ ul.ins{margin:0;padding-left:1.1em}ul.ins li{margin:6px 0}
 </style>
 <section id="v-analisis" class="view">
 <div class="row sp"><h2 id="a-tit">Análisis</h2></div>
-<div class="sel" style="margin-top:10px"><div><label for="a-y">Año</label><select id="a-y"></select></div><div><label for="a-m">Mes</label><select id="a-m"></select></div></div>
-<div class="subtabs" role="group" aria-label="Vista"><button data-a="res" aria-pressed="true">Resumen</button><button data-a="cat">Categorías</button><button data-a="com">Comercios</button><button data-a="cta">Cuentas</button><button data-a="deb">Me deben</button></div>
+<div class="sel" style="margin-top:10px" id="a-sel"><div><label for="a-y">Año</label><select id="a-y"></select></div><div><label for="a-m">Mes</label><select id="a-m"></select></div></div>
+<div class="subtabs" role="group" aria-label="Vista" id="a-tabs"></div>
 <div id="a-body"></div>
 </section>
 
-<section id="v-plan" class="view"><div id="p-body"></div></section>
+<section id="v-metas" class="view"><div id="g-body"></div></section>
 
 <style>
 .menu{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}.menu .card{display:grid;gap:10px;align-content:start}
@@ -139,9 +139,36 @@ ul.ins{margin:0;padding-left:1.1em}ul.ins li{margin:6px 0}
 </style>
 <section id="v-mas" class="view"><div id="x-body"></div></section>
 </main>
+
+<style>
+.pal{--c0:#4f46e5;--c1:#f59e0b;--c2:#10b981;--c3:#ef4444;--c4:#06b6d4;--c5:#8b5cf6;--c6:#ec4899;--c7:#84cc16;--c8:#64748b;--c9:#eab308;--c10:#14b8a6;--c11:#f97316}
+.donut{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:16px;align-items:center}@media(max-width:420px){.donut{grid-template-columns:minmax(0,1fr)}.donut svg{max-width:220px;margin:0 auto}}
+.donut svg{width:100%;height:auto;display:block}.donut circle.seg{transition:stroke-dasharray .8s ease,opacity .2s;cursor:pointer}.donut circle.seg.dim{opacity:.25}
+.leg{display:grid;gap:4px}.leg button{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:8px;align-items:center;border:0;background:none;padding:6px 4px;min-height:36px;font-weight:600;font-size:14px;text-align:left;border-radius:8px}.leg button[aria-pressed=true]{background:var(--cd)}.leg i{width:12px;height:12px;border-radius:3px}
+.vb{display:flex;align-items:flex-end;gap:4px;height:150px;padding-top:8px}.vb button{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;border:0;background:none;padding:0;min-height:0;height:100%;border-radius:6px;gap:2px}
+.vb .b{display:flex;align-items:flex-end;gap:2px;height:100%}.vb .b i{flex:1;border-radius:4px 4px 0 0;transition:height .7s ease;min-height:2px}.vb span{font-size:11px;color:var(--sl);text-align:center;font-weight:700}.vb button[aria-pressed=true] span{color:var(--ink)}.vb button[aria-pressed=true] .b{outline:2px solid var(--y);outline-offset:2px;border-radius:4px}
+.kpis>button{background:var(--cd);border:0;border-radius:14px;padding:12px 14px;text-align:left;font-weight:600;display:block;min-height:0}.kpis>button b{display:block;font-size:22px;font-weight:800}.kpis>button small{display:block;font-size:12px;color:var(--sl);font-weight:600}.kpis>button.hl{background:var(--y);color:#101418}.kpis>button.hl small{color:#101418;opacity:.75}.kpis>button::after{content:'Ver detalle ›';display:block;font-size:11px;margin-top:6px;opacity:.6}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chip{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:20px;background:var(--cd);font-size:13px;font-weight:700}.chip.ok{background:color-mix(in srgb,var(--g) 18%,transparent)}.chip.no{background:color-mix(in srgb,var(--r) 18%,transparent)}
+.ring{width:84px;height:84px;flex:none}.ring circle{transition:stroke-dasharray 1s ease}
+.goal{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center}
+.grp{border-bottom:1px solid var(--ln)}.grp>button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;width:100%;border:0;background:none;text-align:left;padding:10px 0;font-weight:700;border-radius:0;min-height:0}.grp .bar{grid-column:1/-1}.grp .in{padding:0 0 8px 8px}
+dialog.sheet{width:min(720px,100%);max-height:92dvh;margin:auto auto 0;border-radius:20px 20px 0 0}
+#story{position:fixed;inset:0;z-index:80;background:#101418;color:#fff;display:none;flex-direction:column;padding:calc(env(safe-area-inset-top) + 10px) 18px calc(env(safe-area-inset-bottom) + 18px)}
+#story .prog{display:flex;gap:4px}#story .prog i{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.25);overflow:hidden}#story .prog i b{display:block;height:100%;width:0;background:#fff}
+#story .slide{flex:1;display:flex;flex-direction:column;justify-content:center;gap:16px;animation:sin .5s ease both;max-width:560px;margin:0 auto;width:100%}
+#story h2{font-size:clamp(30px,8vw,44px);line-height:1.08}#story .big{font-size:clamp(52px,15vw,84px);font-weight:800;line-height:1;color:var(--y)}#story .sm{opacity:.8}
+#story .tap{position:absolute;top:70px;bottom:40px;width:45%;border:0;background:none;min-height:0;z-index:1}#story .slide{pointer-events:none}#story .slide button,#story .slide a{pointer-events:auto;position:relative;z-index:3}#story .x{position:absolute;top:calc(env(safe-area-inset-top) + 22px);right:14px;background:rgba(255,255,255,.12);color:#fff;border:0;z-index:2}
+#story .sb{display:flex;align-items:flex-end;gap:6px;height:140px}#story .sb div{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;justify-content:flex-end;height:100%}#story .sb i{width:100%;background:var(--y);border-radius:6px 6px 0 0;animation:grow 1s ease both}#story .sb span{font-size:12px;opacity:.8}
+#story .moods{display:flex;flex-wrap:wrap;gap:8px}#story .moods button{background:rgba(255,255,255,.1);color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:20px}#story .moods button[aria-pressed=true]{background:var(--y);color:#101418}
+@keyframes sin{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}@keyframes grow{from{transform:scaleY(0);transform-origin:bottom}to{transform:scaleY(1);transform-origin:bottom}}
+.storycard{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;background:#101418;color:#fff;border-radius:16px;padding:14px 16px;border:0;text-align:left;width:100%;font-weight:600}.storycard b{color:var(--y)}
+:root[data-theme=dark] .storycard,.storycard{outline:1px solid rgba(255,255,255,.08)}
+.moodrow{display:flex;gap:6px;flex-wrap:wrap}.moodrow button{border-color:var(--ln);border-radius:20px;min-height:40px;font-size:15px}.moodrow button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+</style>
+<div id="story" role="dialog" aria-label="Resumen"></div>
 <div id="toast" role="status"><span id="t-msg"></span><button type="button" id="t-btn" hidden>Deshacer</button></div>
 <dialog id="dlg"><div class="in" id="dlg-in"></div></dialog>
-<input type="file" id="fileIn" accept=".dodo,application/json,.json,.txt" hidden>
+<input type="file" id="fileIn" hidden>
 
 <script src="engine.js"></script>
 <script src="app.js"></script>
