@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dodo</title>
+<meta name="claude:search" content="Dodo: app personal de finanzas en soles para el iPhone, con PIN y datos cifrados en el propio celular. Se anotan gastos con descripción y se clasifican solos con reglas; muestra movimientos de varios años con filtros, resumen anual con semáforo de ahorro, categorías, comercios, saldos por cuenta, quién te debe y un plan anual de presupuesto contra lo real. Parecida a una app de control de gastos o presupuesto personal, con respaldo y exportación a Excel.">
+<meta name="theme-color" content="#ffd84a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Dodo">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101418);--ink:light-dark(#101418,#eef1f4);--sl:light-dark(#5b6673,#9aa5b1);--ln:light-dark(#e3e7eb,#26303a);--cd:light-dark(#f4f6f8,#18202a);--y:#ffd84a;--r:light-dark(#c8322b,#ff7a70);--g:light-dark(#1a7f4b,#4cc38a);--a:light-dark(#b26a00,#ffb84d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,-apple-system,sans-serif;overflow-x:clip;padding:env(safe-area-inset-top) 0 calc(84px + env(safe-area-inset-bottom))}
+h1,h2,h3{font-weight:800;line-height:1.1;margin:0}h2{font-size:clamp(24px,5vw,32px)}h3{font-size:18px}
+button,input,select,textarea{font:inherit;color:inherit}input,select,textarea{font-size:16px;min-height:44px;padding:8px 12px;border:1.5px solid var(--ln);border-radius:10px;background:var(--bg);width:100%}
+button{min-height:44px;padding:8px 14px;border-radius:10px;border:1.5px solid var(--ink);background:var(--bg);font-weight:700;cursor:pointer}button.pri{background:var(--ink);color:var(--bg)}button.ghost{border-color:var(--ln)}button.del{border-color:var(--r);color:var(--r)}
+:focus-visible{outline:3px solid var(--y);outline-offset:2px}
+.wrap{max-width:1100px;margin:0 auto;padding:0 16px}.sl{color:var(--sl)}.sm{font-size:14px}.xs{font-size:13px}.num{font-variant-numeric:tabular-nums}.neg{color:var(--r)}.pos{color:var(--g)}.warn{color:var(--a)}
+.card{background:var(--cd);border-radius:14px;padding:16px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp{justify-content:space-between}.grid{display:grid;gap:14px}.f2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+label{display:block;font-size:14px;font-weight:600;color:var(--sl);margin-bottom:4px}.bar{height:9px;background:var(--ln);border-radius:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ink);border-radius:5px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:7px 8px;border-bottom:1px solid var(--ln);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:var(--bg)}th{font-size:13px;color:var(--sl);font-weight:700}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#lock{position:fixed;inset:0;background:var(--y);color:#101418;z-index:50;display:flex;align-items:center;justify-content:center;padding:24px}
+#lock .box{width:100%;max-width:380px;display:grid;gap:14px;text-align:center}#lock h1{font-size:44px}#lock input{background:#fff;color:#101418;border-color:#101418;text-align:center;font-size:28px;letter-spacing:10px;font-weight:800}
+#lock button{border-color:#101418;background:#fff;color:#101418}#lock button.pri{background:#101418;color:#fff}#lock .msg{min-height:22px;font-weight:700}
+.logo{width:84px;height:84px;margin:0 auto;border-radius:22px;background:#101418;display:grid;place-items:center}
+</style>
+<div id="lock"><div class="box" id="lockbox"><div class="logo"><svg viewBox="0 0 64 64" width="58" height="58"><ellipse cx="34" cy="40" rx="20" ry="16" fill="#ffd84a"/><circle cx="22" cy="22" r="11" fill="#ffd84a"/><path d="M10 22c-6 1-8 5-7 7 4 0 7-2 8-4z" fill="#ffd84a"/><circle cx="20" cy="20" r="2.2" fill="#101418"/><path d="M27 56v5M37 56v5" stroke="#ffd84a" stroke-width="3" stroke-linecap="round"/></svg></div><h1>Dodo</h1><p>Cargando…</p></div></div>
+
+<style>
+header{position:sticky;top:0;background:var(--bg);z-index:5;border-bottom:1.5px solid var(--ln)}header .wrap{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:56px}
+header h1{font-size:22px}header h1 b{background:var(--y);color:#101418;padding:0 7px;border-radius:7px}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1.5px solid var(--ln);z-index:6;padding-bottom:env(safe-area-inset-bottom)}
+nav.tabs .wrap{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;padding:6px 6px}
+nav.tabs a{display:flex;flex-direction:column;align-items:center;gap:2px;text-decoration:none;color:var(--sl);font-size:12px;font-weight:700;padding:6px 2px;border-radius:10px;min-height:52px;justify-content:center}
+nav.tabs svg{width:22px;height:22px}nav.tabs a[aria-current=page]{color:var(--ink);background:var(--cd)}
+.view{display:none;padding:16px 0 28px}.view.on{display:block}
+.seg{display:flex;border:1.5px solid var(--ink);border-radius:12px;overflow:hidden}.seg button{flex:1;border:0;border-radius:0;min-height:40px;padding:6px 8px;font-size:14px}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.subtabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin:10px 0 14px;scrollbar-width:none}.subtabs button{flex:none;min-height:38px;border-color:var(--ln);font-size:14px;border-radius:20px}.subtabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:12px;font-weight:600;display:none;gap:12px;align-items:center;z-index:60;max-width:calc(100% - 32px)}#toast button{min-height:34px;padding:4px 10px;background:var(--y);color:#101418;border:0}
+dialog{border:0;border-radius:18px;padding:0;width:min(560px,calc(100% - 20px));max-height:calc(100% - 40px);background:var(--bg);color:var(--ink)}dialog::backdrop{background:rgba(16,20,24,.5)}dialog .in{padding:18px;display:grid;gap:12px}
+</style>
+<header id="hdr" hidden><div class="wrap"><h1><b>Dodo</b></h1><div class="row"><span id="hstat" class="xs sl"></span><button class="ghost" id="lockbtn" aria-label="Bloquear" style="min-height:38px;padding:4px 10px">🔒</button></div></div></header>
+<nav class="tabs" id="nav" hidden aria-label="Secciones"><div class="wrap">
+<a href="#hoy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Hoy</a>
+<a href="#movs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Movimientos</a>
+<a href="#analisis"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Análisis</a>
+<a href="#plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Plan</a>
+<a href="#mas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>Más</a>
+</div></nav>
+
+<style>
+.hero{background:var(--y);color:#101418;border-radius:18px;padding:20px;display:grid;gap:4px}.hero .big{font-size:clamp(44px,12vw,68px);font-weight:800;line-height:1}.hero .s{font-size:15px;font-weight:600}
+.hero .bar{background:rgba(16,20,24,.15);margin-top:8px}.hero .bar i{background:#101418}.mini{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}.mini div{font-size:12px;font-weight:600}.mini b{display:block;font-size:17px}
+.top{display:grid;gap:14px}@media(min-width:860px){.top{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.alert{display:flex;gap:10px;align-items:center;padding:12px 14px;border-radius:12px;background:var(--cd);text-decoration:none;color:inherit;font-weight:600;font-size:15px}.alert b{margin-left:auto}
+.preview{font-size:14px;padding:10px 12px;border-radius:10px;background:var(--bg);border:1.5px dashed var(--ln)}
+.monto{font-size:32px!important;font-weight:800;min-height:60px!important}
+</style>
+<main class="wrap" id="app" hidden>
+<section id="v-hoy" class="view">
+<div class="top">
+ <div class="grid" style="align-content:start">
+  <div class="hero"><div class="s" id="h-lbl">Hoy puedes gastar</div><div class="big num" id="h-big">—</div><div class="s" id="h-sub"></div><div class="bar"><i id="h-bar"></i></div><div class="mini" id="h-mini"></div></div>
+  <div class="grid" id="h-alerts" style="gap:8px"></div>
+ </div>
+ <form id="f" class="card grid" autocomplete="off" style="align-content:start">
+  <div class="row sp"><h2>Anotar</h2><span class="xs sl" id="f-racha"></span></div>
+  <div class="seg" role="group" aria-label="Tipo"><button type="button" data-t="g" aria-pressed="true">Gasto</button><button type="button" data-t="i">Ingreso</button><button type="button" data-t="t">Entre mis cuentas</button></div>
+  <div><label for="f-monto">Monto (S/)</label><input id="f-monto" class="monto num" inputmode="decimal" placeholder="0.00"></div>
+  <div id="f-descw"><label for="f-desc">Descripción (como sale en el banco o Yape)</label><input id="f-desc" list="dl-desc" placeholder="Ej. PLAZA VEA, Yape Marita, UBER"></div>
+  <div class="f2"><div><label for="f-cta" id="f-ctal">Cuenta</label><select id="f-cta"></select></div><div id="f-destw" hidden><label for="f-dest">A la cuenta</label><select id="f-dest"></select></div><div id="f-fechaw"><label for="f-fecha">Fecha</label><input id="f-fecha" type="date"></div></div>
+  <div id="f-fecha2w" hidden><label for="f-fecha2">Fecha</label><input id="f-fecha2" type="date"></div>
+  <div id="f-subw"><label for="f-sub">Subcategoría</label><select id="f-sub"></select></div>
+  <div><label for="f-det">Detalle: ¿en qué fue? (opcional)</label><input id="f-det" placeholder="Ej. bolso negro · cena @Luis 30 si alguien te debe"></div>
+  <div class="preview" id="f-prev">Escribe la descripción y Dodo la clasifica sola.</div>
+  <label class="row sm" id="f-rulew" hidden style="color:var(--ink);font-weight:600"><input type="checkbox" id="f-rule" checked style="width:22px;min-height:22px"> Recordar: la próxima vez que diga «<span id="f-rulek"></span>», clasificar así</label>
+  <button class="pri" id="f-ok">Guardar</button>
+ </form>
+</div>
+<div class="card" style="margin-top:14px"><div class="row sp"><h3>Hoy</h3><a href="#movs" class="sm" style="color:var(--ink)">Ver todo</a></div><div id="h-list"></div></div>
+<datalist id="dl-desc"></datalist>
+</section>
+
+<style>
+.filt{display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}@media(min-width:760px){.filt{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.mv{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 4px;border:0;border-bottom:1px solid var(--ln);width:100%;text-align:left;background:none;border-radius:0;font-weight:400;min-height:56px}
+.mv b{display:block;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mv .s{display:block;font-size:13px;color:var(--sl);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mv .a{font-weight:800;text-align:right}
+.day{font-size:13px;font-weight:800;color:var(--sl);margin:16px 0 0;display:flex;justify-content:space-between}
+.badge{display:inline-block;font-size:11px;font-weight:800;padding:1px 6px;border-radius:6px;background:var(--y);color:#101418;margin-left:4px}
+</style>
+<section id="v-movs" class="view">
+<div class="row sp" style="margin-bottom:10px"><h2>Movimientos</h2><span class="sm sl" id="m-n"></span></div>
+<div><label for="m-q" class="sr">Buscar</label><input id="m-q" type="search" placeholder="Buscar descripción, comercio o detalle"></div>
+<div class="filt" style="margin-top:8px">
+ <div><label for="m-y">Año</label><select id="m-y"></select></div><div><label for="m-m">Mes</label><select id="m-m"></select></div>
+ <div><label for="m-c">Cuenta</label><select id="m-c"></select></div><div><label for="m-k">Categoría</label><select id="m-k"></select></div>
+ <div><label for="m-s">Subcategoría</label><select id="m-s"></select></div><div><label for="m-t">Tipo</label><select id="m-t"><option value="">Todos</option><option>Gasto</option><option>Ingreso</option><option>Excluir</option><option>Préstamo</option><option>Apertura</option></select></div>
+ <div style="grid-column:span 2"><label class="row" style="color:var(--ink);margin-top:26px"><input type="checkbox" id="m-al" style="width:22px;min-height:22px"> Solo los que necesitan tu atención (⚠)</label></div>
+</div>
+<div class="card row sp" style="margin-top:10px;padding:12px" id="m-tot"></div>
+<div id="m-list"></div><button class="ghost" id="m-more" hidden style="width:100%;margin-top:10px">Ver más</button>
+</section>
+
+<style>
+.sel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.kpis{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}.kpis>div{background:var(--cd);border-radius:14px;padding:12px 14px}.kpis b{display:block;font-size:22px;font-weight:800}.kpis small{display:block;font-size:12px;color:var(--sl);font-weight:600}
+.kpis .hl{background:var(--y);color:#101418}.kpis .hl small{color:#101418;opacity:.75}
+.mm .r{display:grid;grid-template-columns:2.4em minmax(0,1fr) 5em 4.6em;white-space:nowrap;gap:8px;align-items:center;padding:5px 0;font-size:14px}.mm .b{display:flex;flex-direction:column;gap:3px}.mm .b i{display:block;height:7px;border-radius:4px;background:var(--ink)}.mm .b i.e{background:var(--g)}
+.cat{border-bottom:1px solid var(--ln)}.cat>button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;width:100%;border:0;background:none;border-radius:0;text-align:left;padding:10px 0;font-weight:700}
+.cat .bar{grid-column:1/-1}.subs{padding:0 0 10px 10px}.subs .r{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:6px 0;font-size:14px;border-top:1px dashed var(--ln)}
+ul.ins{margin:0;padding-left:1.1em}ul.ins li{margin:6px 0}
+</style>
+<section id="v-analisis" class="view">
+<div class="row sp"><h2 id="a-tit">Análisis</h2></div>
+<div class="sel" style="margin-top:10px"><div><label for="a-y">Año</label><select id="a-y"></select></div><div><label for="a-m">Mes</label><select id="a-m"></select></div></div>
+<div class="subtabs" role="group" aria-label="Vista"><button data-a="res" aria-pressed="true">Resumen</button><button data-a="cat">Categorías</button><button data-a="com">Comercios</button><button data-a="cta">Cuentas</button><button data-a="deb">Me deben</button></div>
+<div id="a-body"></div>
+</section>
+
+<section id="v-plan" class="view"><div id="p-body"></div></section>
+
+<style>
+.menu{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}.menu .card{display:grid;gap:10px;align-content:start}
+.lst .r{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--ln);font-size:14px}
+</style>
+<section id="v-mas" class="view"><div id="x-body"></div></section>
+</main>
+<div id="toast" role="status"><span id="t-msg"></span><button type="button" id="t-btn" hidden>Deshacer</button></div>
+<dialog id="dlg"><div class="in" id="dlg-in"></div></dialog>
+<input type="file" id="fileIn" accept=".dodo,application/json,.json,.txt" hidden>
+
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
