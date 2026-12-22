@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cómo funciona Dodo</title>
+<meta name="x-search" content="Manual visual completo de una app personal de finanzas para iPhone: pantallas reales anotadas con números, cómo anotar gastos, ver análisis, revisar el gasto hormiga, metas, respaldo y Excel.">
+
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101418);--ink:light-dark(#101418,#eef1f4);--sl:light-dark(#5b6673,#9aa5b1);--ln:light-dark(#e3e7eb,#26303a);--cd:light-dark(#f4f6f8,#18202a);--y:#ffd84a;--g:light-dark(#1a7f4b,#4cc38a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:800;line-height:1.1;margin:0}
+.wrap{max-width:1100px;margin:0 auto;padding:0 16px}.sl{color:var(--sl)}
+a{color:inherit}
+.hero{background:var(--y);color:#101418;padding:34px 0 26px}.hero h1{font-size:clamp(34px,7vw,54px)}.hero p{max-width:60ch;margin:10px 0 0;font-size:18px}
+.idx{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1.5px solid var(--ln)}
+.idx .wrap{display:flex;gap:8px;overflow-x:auto;padding-block:10px;scrollbar-width:none}.idx .wrap::-webkit-scrollbar{display:none}
+.idx a{flex:none;text-decoration:none;font-weight:700;font-size:14px;padding:7px 12px;border-radius:20px;background:var(--cd);white-space:nowrap}
+.idx a.on{background:var(--ink);color:var(--bg)}
+section.s{padding:40px 0;border-bottom:1.5px solid var(--ln);scroll-margin-top:56px}
+.k{display:inline-block;background:var(--y);color:#101418;font-weight:800;border-radius:8px;padding:2px 10px;margin-bottom:8px;font-size:14px}
+section.s>.wrap>h2{font-size:clamp(28px,5vw,40px)}.lead{font-size:18px;max-width:62ch;margin:8px 0 0}
+.two{display:grid;gap:26px;margin-top:22px;align-items:start}@media(min-width:820px){.two{grid-template-columns:330px minmax(0,1fr)}}
+.ph{width:100%;max-width:330px;margin:0 auto;background:#101418;border-radius:40px;padding:10px;box-shadow:0 18px 44px rgba(16,20,24,.22)}
+.scr{border-radius:31px;overflow:hidden;background:#fff;position:relative}
+.scr.tall{max-height:600px;overflow-y:auto;overscroll-behavior:contain}
+.scr img{display:block;width:100%;height:auto}
+.pin{position:absolute;width:28px;height:28px;border-radius:50%;background:#e11d48;color:#fff;font-weight:800;font-size:14px;display:grid;place-items:center;box-shadow:0 0 0 3px #fff;transform:translate(-30%,-30%)}
+.cap{font-size:13px;text-align:center;margin-top:8px}
+ol.n{list-style:none;padding:0;margin:0;display:grid;gap:10px;counter-reset:n}
+ol.n li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:10px;align-items:start;background:var(--cd);border-radius:14px;padding:12px 14px;counter-increment:n}
+ol.n li::before{content:counter(n);width:28px;height:28px;border-radius:50%;background:#e11d48;color:#fff;font-weight:800;font-size:14px;display:grid;place-items:center}
+ol.n.st li::before{background:var(--ink);color:var(--bg)}
+ul.d{list-style:none;padding:0;margin:0;display:grid;gap:10px}ul.d li{background:var(--cd);border-radius:14px;padding:12px 14px}
+.tip{background:color-mix(in srgb,var(--y) 30%,var(--bg));border-radius:14px;padding:12px 14px;margin-top:12px;font-size:16px}
+.warn{background:color-mix(in srgb,#e11d48 14%,var(--bg));border-radius:14px;padding:12px 14px;margin-top:12px;font-size:16px}
+.car{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;padding:18px 2px 8px}.car>div{flex:0 0 min(300px,84vw);scroll-snap-align:start}
+.car h3{font-size:19px;margin:12px 0 4px}.car p{margin:0;font-size:15px}
+.car .ph{max-width:none}.car .scr.tall{max-height:520px}
+.swipe{font-size:14px;margin-top:6px}
+.flow{display:grid;gap:18px;margin-top:22px}@media(min-width:820px){.flow{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.flow .st{font-weight:800;font-size:18px;margin:12px 0 4px}
+table.r{border-collapse:collapse;width:100%;font-size:15px;margin-top:14px}table.r td,table.r th{padding:10px;border-bottom:1px solid var(--ln);text-align:left;vertical-align:top}table.r th{font-size:13px;color:var(--sl)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.chips span{background:var(--cd);border-radius:16px;padding:4px 10px;font-size:14px;font-weight:600}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+html{scroll-behavior:smooth}
+</style>
+</head>
+<body>
+
+<header class="hero"><div class="wrap">
+<h1>Manual de Dodo 🐤</h1>
+<p>Todo lo que hace tu app, pantalla por pantalla. Los <b style="background:#e11d48;color:#fff;border-radius:50%;padding:0 7px">1</b> rojos señalan cada parte de la foto.</p>
+<p class="xs" style="font-size:14px;opacity:.75">Las fotos son de Dodo con datos de ejemplo, no los tuyos.</p>
+</div></header>
+
+<nav class="idx" aria-label="Secciones"><div class="wrap" id="idx">
+<a href="#abrir">🔒 Abrir</a><a href="#hoy">🕐 Hoy</a><a href="#anotar">✏️ Anotar</a><a href="#movs">☰ Movimientos</a><a href="#analisis">📊 Análisis</a><a href="#sobres">🧺 Sobres</a><a href="#hormiga">🐜 Hormiga</a><a href="#historias">🎬 Historias</a><a href="#tarjeta">💳 Tarjeta</a><a href="#pf">📸 Proyección</a><a href="#metas">🎯 Metas</a><a href="#mas">⋯ Más</a><a href="#rutina">📅 Tu rutina</a>
+</div></nav>
+
+<!-- ABRIR -->
+<section class="s" id="abrir"><div class="wrap">
+<span class="k">1 · Entrar</span><h2>Abrir y cerrar Dodo</h2>
+<div class="two">
+<div><div class="ph"><div class="scr"><img src="lock.jpg" alt="Pantalla de bloqueo de Dodo pidiendo el PIN"></div></div></div>
+<div><ol class="n st">
+<li><span>Toca el ícono amarillo de <b>Dodo</b> en tu pantalla de inicio.</span></li>
+<li><span>Entra con <b>Face ID</b> (si lo activaste) o con tu <b>PIN</b> de 6 números.</span></li>
+<li><span>Para cerrarla: desliza desde abajo y quítala del multitarea, como cualquier app.</span></li>
+<li><span>El <b>🔒 candado</b> de arriba a la derecha la bloquea al toque. Sola se bloquea tras 5 minutos sin usarla.</span></li>
+<li><span>El botón <b>?</b> (al lado del candado) abre <b>este manual dentro de Dodo</b>, en la parte de la pantalla donde estás.</span></li>
+</ol>
+<div class="warn">⚠️ <b>Nunca borres el ícono de Dodo.</b> Tus datos viven ahí; si lo borras, solo vuelven desde tu respaldo de OneDrive.</div>
+<div class="tip">Arriba siempre ves <b>«Respaldo: hoy / hace X días»</b>. Si dice más de 7 días, toca respaldar.</div></div>
+</div></div></section>
+
+<!-- HOY -->
+<section class="s" id="hoy"><div class="wrap">
+<span class="k">2 · Pestaña Hoy</span><h2>Hoy: ¿cuánto puedo gastar?</h2>
+<p class="lead">Es lo primero que ves. Te dice cuánto puedes gastar hoy sin pasarte de tu presupuesto del mes.</p>
+<div class="two">
+<div><div class="ph"><div class="scr tall"><img src="hoy1.jpg" alt="Pantalla Hoy con el recuadro amarillo, avisos y el formulario Anotar">
+<span class="pin" style="left:3%;top:6.3%">1</span><span class="pin" style="left:3%;top:25%">2</span><span class="pin" style="left:3%;top:30.3%">3</span><span class="pin" style="left:3%;top:34%">4</span><span class="pin" style="left:3%;top:58%">5</span><span class="pin" style="left:3%;top:75.3%">6</span>
+</div></div><p class="cap sl">Desliza dentro del celular para ver toda la pantalla ↕</p></div>
+<div><ol class="n">
+<li><span><b>Hoy puedes gastar.</b> Lo que te queda del mes ÷ los días que faltan. Abajo: lo gastado en el mes, lo de esta semana vs. tu tope semanal y tu disponible.</span></li>
+<li><span><b>Tu resumen de la semana ▶.</b> Toca y se abre la historia de la semana pasada (ver <a href="#historias">Historias</a>).</span></li>
+<li><span><b>Aviso de respaldo.</b> Aparece si no respaldaste hace días. Toca «Respaldar».</span></li>
+<li><span><b>Avisos:</b> 🔴 dónde te pasaste, 🧺 tus sobres, 💳 cuánto separar para la tarjeta, cuánto pagar y hasta cuándo, te deben y tu Agenda.</span></li>
+<li><span><b>📊 Tus últimos 7 días:</b> una barra por día; la línea punteada es tu ritmo diario y 🔴 marca los días que te pasaste.</span></li>
+<li><span><b>Anotar.</b> El formulario para registrar gastos (siguiente sección). Arriba: tu 🔥 racha de días dentro de tu ritmo. Más abajo, <b>Hoy</b>: lo que anotaste hoy.</span></li>
+</ol>
+<div class="tip">📅 Desde el <b>1 de enero</b> aparece también la tarjeta <b>«Tu día»</b>: tus hábitos de Mi 2027 para marcar con un toque, y cómo te sentiste.</div></div>
+</div></div></section>
+
+<!-- ANOTAR -->
+<section class="s" id="anotar"><div class="wrap">
+<span class="k">3 · Anotar</span><h2>Anotar un gasto, ingreso o traspaso</h2>
+<div class="two">
+<div><div class="ph"><div class="scr"><img src="form_g.jpg" alt="Formulario Anotar con un gasto de ejemplo">
+<span class="pin" style="left:3%;top:6.5%">1</span><span class="pin" style="left:3%;top:17.5%">2</span><span class="pin" style="left:3%;top:30%">3</span><span class="pin" style="left:3%;top:39.5%">4</span><span class="pin" style="left:51%;top:39.5%">5</span><span class="pin" style="left:3%;top:49.5%">6</span><span class="pin" style="left:3%;top:59%">7</span><span class="pin" style="left:3%;top:66%">8</span><span class="pin" style="left:3%;top:80%">9</span>
+</div></div></div>
+<div><ol class="n">
+<li><span><b>Tipo:</b> <b>Gasto</b> (pagaste), <b>Ingreso</b> (te entró) o <b>Entre mis cuentas</b> (moviste tu plata de una cuenta a otra).</span></li>
+<li><span><b>Monto</b> en soles.</span></li>
+<li><span><b>Descripción tal como sale en el banco o Yape</b> («VIVANDA DOS DE MAYO», «Yape Yuriko Yac»). Así Dodo usa tus reglas y la clasifica sola.</span></li>
+<li><span><b>Cuenta</b> de donde salió (BCP Presupuesto, BCP Tarjeta VISA…).</span></li>
+<li><span><b>Fecha.</b> Viene con hoy; cámbiala si anotas algo atrasado.</span></li>
+<li><span><b>Subcategoría.</b> Déjala en «Automático». Cámbiala solo si Dodo se equivoca o no sabe.</span></li>
+<li><span><b>Detalle (opcional):</b> en qué fue. Si alguien te debe parte, escribe <b>@Nombre monto</b> (ej. «cena @Luis 30») y Dodo lo suma en Me deben.</span></li>
+<li><span><b>Vista previa:</b> cómo la clasificó y cuánto llevas en esa subcategoría vs. tu presupuesto. Revísala antes de guardar.</span></li>
+<li><span><b>Guardar.</b> Si cambiaste la subcategoría, aparece «Recordar…»: déjala marcada para que la próxima vez lo haga sola, o desmárcala si fue un caso especial.</span></li>
+</ol></div>
+</div>
+<div class="two" style="margin-top:34px">
+<div><div class="ph"><div class="scr"><img src="form_t.jpg" alt="Formulario en modo Entre mis cuentas">
+<span class="pin" style="left:65%;top:6.5%">1</span><span class="pin" style="left:3%;top:30%">2</span><span class="pin" style="left:51%;top:30%">3</span></div></div></div>
+<div><h3 style="font-size:24px;margin-bottom:12px">Entre mis cuentas</h3><ol class="n">
+<li><span>Elige <b>Entre mis cuentas</b>.</span></li>
+<li><span><b>Cuenta:</b> de dónde sale la plata.</span></li>
+<li><span><b>A la cuenta:</b> a dónde llega. Ej. de BCP Presupuesto a BCP Pago Tarjeta.</span></li>
+</ol>
+<div class="tip">Un traspaso <b>no es gasto</b>: no baja tu ahorro, solo mueve plata. Se anota <b>una vez</b> y Dodo resta en una cuenta y suma en la otra.</div>
+<div class="tip">💳 Cuando pagas con la <b>tarjeta</b>, anota el gasto en <b>BCP Tarjeta VISA</b>. Cuando pagas el recibo de la tarjeta, es <b>Entre mis cuentas</b> (no es otro gasto).</div></div>
+</div></div></section>
+
+<!-- MOVIMIENTOS -->
+<section class="s" id="movs"><div class="wrap">
+<span class="k">4 · Pestaña Movimientos</span><h2>Movimientos: todo lo anotado</h2>
+<div class="two">
+<div><div class="ph"><div class="scr"><img src="movs.jpg" alt="Lista de movimientos con buscador y filtros">
+<span class="pin" style="left:3%;top:16%">1</span><span class="pin" style="left:3%;top:22.5%">2</span><span class="pin" style="left:3%;top:53%">3</span><span class="pin" style="left:3%;top:57.5%">4</span><span class="pin" style="left:3%;top:71%">5</span></div></div></div>
+<div><ol class="n">
+<li><span><b>Buscar:</b> escribe «Wong», «Yuriko», «delivery»… busca en descripción, comercio, detalle y subcategoría.</span></li>
+<li><span><b>Filtros:</b> año, mes, cuenta, categoría, subcategoría y tipo. Se combinan.</span></li>
+<li><span><b>⚠ Solo los que necesitan tu atención:</b> muestra los que Dodo no pudo clasificar o tienen algo raro. Revísalos de vez en cuando.</span></li>
+<li><span><b>Totales</b> de gastos e ingresos de lo que estás filtrando.</span></li>
+<li><span><b>Toca cualquier movimiento</b> para verlo, corregirlo o borrarlo ↓</span></li>
+</ol></div>
+</div>
+<div class="two" style="margin-top:34px">
+<div><div class="ph"><div class="scr"><img src="hormiga3.jpg" alt="Ventana para editar un movimiento">
+<span class="pin" style="left:3%;top:21%">1</span><span class="pin" style="left:3%;top:30%">2</span><span class="pin" style="left:3%;top:59%">3</span><span class="pin" style="left:3%;top:73%">4</span><span class="pin" style="left:3%;top:82%">5</span><span class="pin" style="left:72%;top:82%">6</span></div></div></div>
+<div><h3 style="font-size:24px;margin-bottom:12px">Corregir un movimiento</h3><ol class="n">
+<li><span>Arriba ves cómo está clasificado: comercio · <b>subcategoría</b> (categoría · tipo).</span></li>
+<li><span>Puedes cambiar fecha, cuenta, descripción y montos.</span></li>
+<li><span><b>Subcategoría:</b> elige la correcta si está mal.</span></li>
+<li><span><b>Detalle:</b> agrega en qué fue o un @Nombre.</span></li>
+<li><span><b>Guardar.</b></span></li>
+<li><span><b>Borrar</b> si lo anotaste dos veces o por error.</span></li>
+</ol></div>
+</div></div></section>
+
+<!-- ANALISIS -->
+<section class="s" id="analisis"><div class="wrap">
+<span class="k">5 · Pestaña Análisis</span><h2>Análisis: tu Excel, en el celular</h2>
+<div class="two">
+<div><div class="ph"><div class="scr tall"><img src="a_panel.jpg" alt="Panel de análisis con tarjetas de ingresos, gastos, ahorro y gráficos">
+<span class="pin" style="left:3%;top:5.2%">1</span><span class="pin" style="left:3%;top:9.1%">2</span><span class="pin" style="left:3%;top:10.8%">3</span><span class="pin" style="left:54%;top:10.8%">4</span><span class="pin" style="left:54%;top:38.3%">5</span><span class="pin" style="left:3%;top:45.3%">6</span><span class="pin" style="left:3%;top:54.4%">7</span><span class="pin" style="left:3%;top:80%">8</span></div></div><p class="cap sl">Desliza dentro del celular ↕</p></div>
+<div><ol class="n">
+<li><span><b>Año y Mes:</b> elige qué periodo ver. «Todo el año» para el año completo. Todas las pestañas usan este periodo.</span></li>
+<li><span><b>Pestañas:</b> desliza de lado para ver las 13 (abajo te explico cada una).</span></li>
+<li><span><b>Ingresos → «Ver detalle»:</b> toca la tarjeta y ves de dónde entró: sueldo, mesada, apoyos, otros.</span></li>
+<li><span><b>Gastos → «Ver detalle»:</b> en qué se fue, con aro y lista por subcategoría. Toca una para ver cada compra.</span></li>
+<li><span><b>Gasto hormiga:</b> ver <a href="#hormiga">la sección 🐜</a>.</span></li>
+<li><span><b>Alertas:</b> tarjeta por pagar, quién te debe, categorías que pasaron su presupuesto.</span></li>
+<li><span><b>Mes a mes:</b> verde = entró, negro = gastaste. <b>Toca una barra</b> para ver ese mes.</span></li>
+<li><span><b>¿En qué se me va?</b> Aro por categoría (cada una con su ícono y color). Toca un color para resaltarlo. Más arriba: <b>📈 Tu plata en el tiempo</b>, cómo creció lo tuyo mes a mes.</span></li>
+</ol>
+<div class="tip">Todas las tarjetas que dicen <b>«Ver detalle ›»</b> se tocan: Ahorro, Lo tuyo, Debes, Disponible, Te deben…</div></div>
+</div>
+
+<h3 style="font-size:26px;margin-top:40px">Las 13 pestañas</h3>
+<p class="swipe sl">Desliza de lado → y dentro de cada celular ↕</p>
+<div class="car">
+<div><div class="ph"><div class="scr tall"><img src="a_pres.jpg" alt="Pestaña Presupuesto"></div></div><h3>💰 Presupuesto</h3><p>Cuánto llevas vs. lo que te pusiste por subcategoría. Dónde aún puedes gastar 🟢 y dónde ya no 🔴. El ✎ cambia el presupuesto del mes.</p></div>
+<div><div class="ph"><div class="scr tall"><img src="a_res.jpg" alt="Pestaña Resumen"></div></div><h3>📋 Resumen</h3><p>El mes (o año) en una mirada: entró, gastaste, ahorro, hormiga y lo que dice tu año. Con el mes elegido, «Ver la historia».</p></div>
+<div><div class="ph"><div class="scr tall"><img src="a_cat.jpg" alt="Pestaña Categorías"></div></div><h3>🏷️ Categorías</h3><p>Cada categoría con su barra. Tócala y se abren sus subcategorías.</p></div>
+<div><div class="ph"><div class="scr tall"><img src="a_com.jpg" alt="Pestaña Comercios"></div></div><h3>🏪 Comercios</h3><p>Dónde gastas más: Vivanda, Wong, PedidosYa… y cuántas veces fuiste.</p></div>
+<div><div class="ph"><div class="scr tall"><img src="a_sus.jpg" alt="Pestaña Suscripciones"></div></div><h3>🎵 Suscripciones</h3><p>Dodo detecta solo lo que se cobra cada mes o cada año (Spotify, Claude, Apple…): cuánto te cuesta al mes y al año, y una barra de cuándo viene el próximo cobro.</p></div>
+<div><div class="ph"><div class="scr tall"><img src="a_sem.jpg" alt="Pestaña Semanas"></div></div><h3>📆 Semanas</h3><p>Semana a semana vs. tu tope, cómo te sentiste (tu diario) y «▶ Historia» de cada semana. Compara una semana con otra.</p></div>
+<div><div class="ph"><div class="scr tall"><img src="a_anos.jpg" alt="Pestaña Años"></div></div><h3>📅 Años</h3><p>2025 vs. 2026 (y los que vengan): ingresos, gastos y ahorro de cada año.</p></div>
+<div><div class="ph"><div class="scr tall"><img src="a_cta.jpg" alt="Pestaña Cuentas"></div></div><h3>🏦 Cuentas</h3><p>Cada cuenta como una tarjeta de color. <b>Tócala para cuadrarla</b>: escribes lo que dice tu banco y Dodo te dice si cuadra o cuánto falta anotar (y si no encuentras la diferencia, la ajusta).</p></div>
+<div><div class="ph"><div class="scr tall"><img src="a_tar.jpg" alt="Pestaña Tarjetas"></div></div><h3>💳 Tarjetas</h3><p>Cuánto pagar, hasta cuándo y cuánto falta <b>separar en BCP Pago Tarjeta</b>. En Hoy te sale el aviso «💳 Separa S/ X» y al tocarlo se llena el traslado solo.</p></div>
+<div><div class="ph"><div class="scr tall"><img src="a_sue.jpg" alt="Pestaña Sueldos"></div></div><h3>💼 Sueldos</h3><p>Lo que cobraste cada mes, promedio, mejor mes y último sueldo.</p></div>
+<div><div class="ph"><div class="scr tall"><img src="a_deb.jpg" alt="Pestaña Me deben"></div></div><h3>🤝 Me deben</h3><p>Quién te debe y cuánto (por los @Nombre), y lo que tú debes.</p></div>
+<div><div class="ph"><div class="scr tall"><img src="a_plan.jpg" alt="Pestaña Plan 2027"></div></div><h3>🗺️ Plan 2027</h3><p>Tu ahorro: Presupuesto (PF0) vs. Proyección vs. Real. <b>📸 ¿Con cuánto terminas?</b>: una foto por mes (PF1, PF2…) = lo real hasta ese cierre + tu plan del resto; «Ahora» se mueve con cada gasto. Toca una foto para ver si cambió por ingresos, gastos o ajustes. Intereses como en el banco: cada día sobre el saldo de ese día (saldo promedio), abonados a fin de mes; el plazo fijo se cobra al vencer. En <b>📈 Tasas e intereses</b> programas cambios de tasa (ej. BanBif baja a 0.50% en nov-2027): la proyección se recalcula, el PF0 no.</p></div>
+<div><div class="ph"><div class="scr tall"><img src="a_age.jpg" alt="Pestaña Agenda"></div></div><h3>📌 Agenda</h3><p>Tus pendientes con fecha (abrir cuenta, pasar ahorro…). Márcalos ✔ cuando los hagas.</p></div>
+</div>
+</div></section>
+
+<!-- SOBRES -->
+<section class="s" id="sobres"><div class="wrap">
+<span class="k">6 · Sobres</span><h2>🧺 Sobres: lo que no gastas, se guarda</h2>
+<p class="lead">Algunas subcategorías no se gastan cada mes (ropa, regalos, farmacia…). Les pones un poquito cada mes y lo que no usas <b>se junta en su sobre</b> para cuando lo necesites.</p>
+<div class="flow">
+<div><div class="ph"><div class="scr"><img src="sobres1.jpg" alt="Tarjeta Tus sobres con lo guardado en cada subcategoría"></div></div>
+<div class="st">Dónde verlos</div><ol class="n st"><li><span><b>Hoy</b> → aviso «🧺 Tienes S/ X guardados en tus sobres» → tócalo.</span></li><li><span>O <b>Análisis → Presupuesto</b>, tarjeta <b>Tus sobres</b>.</span></li><li><span>🟢 Verde = guardado. 🟠 Naranja = <b>adelanto</b> (gastaste antes de juntar; se recupera solo con los meses que vienen). 🔴 Rojo = te pasaste de todo lo del año.</span></li></ol></div>
+<div><div class="ph"><div class="scr"><img src="sobres2.jpg" alt="Historia de un sobre mes a mes"></div></div>
+<div class="st">La historia de un sobre</div><ol class="n st"><li><span><b>Toca un sobre</b>: mes a mes ves cuánto pusiste, cuánto usaste y el saldo.</span></li><li><span><b>Ajustar el sobre:</b> −50 si ya no lo vas a comprar y quieres liberar la plata; +30 si le agregas un extra.</span></li><li><span><b>Ver compras</b> de ese sobre.</span></li></ol></div>
+<div><div class="ph"><div class="scr"><img src="form_g.jpg" alt="Formulario Anotar"></div></div>
+<div class="st">Al anotar</div><ol class="n st"><li><span>Si el gasto es de un sobre, la vista previa te dice: <b>«🧺 tienes S/ 60 guardados → te quedarían S/ 15»</b>.</span></li><li><span>Gastar de un sobre <b>no baja tu «Hoy puedes gastar»</b>: esa plata ya estaba juntada.</span></li></ol></div>
+</div>
+<table class="r"><tr><th>Concepto</th><th>Qué significa</th></tr>
+<tr><td><b>🧺 Sobre</b></td><td>Lo que no gastas en el mes se guarda. Ej. Ropa: S/ 20 al mes → en 3 meses tienes S/ 60 para una casaca.</td></tr>
+<tr><td><b>📅 Del mes</b> (día a día)</td><td>Se reinicia cada mes: súper, delivery, taxi, cafés… Con esto se calcula <b>«Hoy puedes gastar»</b>.</td></tr>
+<tr><td><b>📦 ¿Está la plata?</b></td><td>Dodo compara lo que suman tus sobres con tu cuenta <b>BCP Colchón Sobrante</b>. Si faltan, te dice cuánto pasar (Entre mis cuentas).</td></tr>
+<tr><td><b>📅 ¿Cuadras en el año?</b></td><td>Presupuesto acumulado del año vs. lo gastado. Si gastas menos un mes y más otro, a fin de año lo que importa es que cuadre.</td></tr>
+<tr><td><b>Cambiar una subcategoría</b></td><td>Más → Subcategorías → botón <b>🧺 Sobre / 📅 Del mes</b>. Solo aparece en las que tienen presupuesto.</td></tr>
+<tr><td><b>🟠 Adelanto</b></td><td>Ej. Ropa S/ 20/mes = S/ 240 al año. Si en enero gastas S/ 240, el sobre queda en −220 y se recupera solo con los S/ 20 de cada mes. No te castiga «Hoy puedes gastar». Solo si pasas de los S/ 240 del año, el exceso cuenta como que te pasaste.</td></tr>
+<tr><td><b>🗓️ Cierre de año</b></td><td>Cada <b>31 de diciembre</b> los sobres se cierran: lo que sobró <b>pasa a ser ahorro</b> y en enero empiezan de 0. En enero Dodo te muestra «🎉 Cerraste 2027: te sobraron S/ X» para que lo pases a tu ahorro.</td></tr>
+<tr><td><b>¿Y algo que dura varios años?</b> (viaje, laptop)</td><td>Eso no va en un sobre: crea una <b>meta en Metas → Ahorro</b>. Los sobres son para gastos irregulares del año.</td></tr>
+<tr><td><b>Desde cuándo junta</b></td><td>Desde <b>enero 2027</b>. Se cambia en Más → Parámetros.</td></tr>
+</table>
+</div></section>
+
+<!-- HORMIGA -->
+<section class="s" id="hormiga"><div class="wrap">
+<span class="k">7 · Gasto hormiga</span><h2>🐜 Ver tus gastos hormiga y revisarlos</h2>
+<p class="lead">Un gasto cuenta como <b>hormiga</b> si cumple <b>las dos</b> cosas:</p>
+<ul class="d" style="margin-top:12px">
+<li>✅ Es un <b>gasto de S/ 30 o menos</b>. (El límite se cambia en <b>Más → Parámetros → Umbral hormiga</b>.)</li>
+<li>✅ Su <b>subcategoría puede ser hormiga</b> (lista de tu Excel):<div class="chips"><span>Supermercado y mercado</span><span>Bodega</span><span>Restaurantes y menú</span><span>Cafés y postres</span><span>Delivery</span><span>Snacks y golosinas</span><span>Taxi y apps</span><span>Bus y metro</span><span>Farmacia y médico</span><span>Belleza y cuidado personal</span><span>Ropa y accesorios</span><span>Regalos</span><span>Otras compras</span><span>Salidas y fiestas</span><span>Cine y shows</span><span>Apuestas</span><span>Sin clasificar</span><span>Yape por detallar</span></div></li>
+</ul>
+<div class="flow">
+<div><div class="ph"><div class="scr"><img src="hormiga1.jpg" alt="Ventana de gasto hormiga con aro por subcategoría"></div></div>
+<div class="st">Paso 1 · Abrir el detalle</div><ol class="n st"><li><span><b>Análisis</b> → elige año y mes.</span></li><li><span>Pestaña <b>Panel</b> → toca la tarjeta <b>Gasto hormiga</b>.</span></li><li><span>Ves el total y el aro: en qué subcategorías se va.</span></li></ol></div>
+<div><div class="ph"><div class="scr"><img src="hormiga2.jpg" alt="Lista de subcategorías abierta mostrando cada compra"></div></div>
+<div class="st">Paso 2 · Ver cada compra</div><ol class="n st"><li><span>Baja a la lista.</span></li><li><span><b>Toca una subcategoría</b> (ej. Supermercado y mercado) y se abren sus compras: comercio, fecha y monto.</span></li><li><span>Revisa: ¿de verdad fue algo chiquito y evitable?</span></li></ol></div>
+<div><div class="ph"><div class="scr"><img src="hormiga3.jpg" alt="Editar el movimiento para corregir la subcategoría"></div></div>
+<div class="st">Paso 3 · Corregir si está mal</div><ol class="n st"><li><span><b>Toca la compra.</b></span></li><li><span>Si la subcategoría está mal, cámbiala en <b>Subcategoría</b>.</span></li><li><span><b>Guardar.</b> El total hormiga se actualiza solo.</span></li></ol></div>
+</div>
+<table class="r"><tr><th>Si ves esto…</th><th>Qué hacer</th></tr>
+<tr><td>Una compra mal clasificada (ej. un taxi que salió como «Otras compras»)</td><td>Tócala → cambia la subcategoría → Guardar.</td></tr>
+<tr><td>Algo que es hormiga y no aparece</td><td>Revisa que sea ≤ S/ 30 y su subcategoría. Si dice «Transferencia» o «Préstamo», no cuenta como gasto.</td></tr>
+<tr><td>Un gasto necesario que no quieres como hormiga (ej. una medicina de S/ 25)</td><td>Ve a <b>Más → Subcategorías</b> y toca <b>🐜 Hormiga</b> en esa subcategoría para que pase a «— No hormiga». Dodo recalcula todo al toque.</td></tr>
+<tr><td>Quieres verlo por semana</td><td>En la historia semanal (Hoy → «Tu resumen de la semana») sale: 🐜 cuántas compras hormiga y cuánto.</td></tr>
+</table>
+</div></section>
+
+<!-- HISTORIAS -->
+<section class="s" id="historias"><div class="wrap">
+<span class="k">8 · Historias</span><h2>🎬 Tus «wrapped» de la semana y del mes</h2>
+<p class="lead">Como las historias de Instagram: tu semana o tu mes contado en láminas.</p>
+<div class="flow">
+<div><div class="ph"><div class="scr"><img src="story1.jpg" alt="Historia semanal, primera lámina"></div></div></div>
+<div><div class="ph"><div class="scr"><img src="story2.jpg" alt="Historia semanal, segunda lámina"></div></div></div>
+<div><div class="ph"><div class="scr"><img src="story3.jpg" alt="Historia semanal, tercera lámina"></div></div></div>
+</div>
+<ol class="n st" style="margin-top:20px">
+<li><span><b>Dónde:</b> Hoy → «Tu resumen de la semana ▶». En los primeros 7 días del mes, también «Así te fue en [mes]». Y en Análisis → Semanas o Resumen.</span></li>
+<li><span><b>Toca a la derecha</b> para avanzar, <b>a la izquierda</b> para volver, <b>✕</b> para salir.</span></li>
+<li><span><b>Para leer con calma:</b> mantén el dedo presionado (pausa mientras no sueltes) o toca <b>⏸</b> arriba; <b>▶</b> para seguir.</span></li>
+</ol>
+</div></section>
+
+<!-- TARJETA -->
+<section class="s" id="tarjeta"><div class="wrap">
+<span class="k">Tarjeta y cuadre</span><h2>💳 Separar para la tarjeta y 🔎 cuadrar con el banco</h2>
+<div class="flow">
+<div><div class="ph"><div class="scr"><img src="separar.jpg" alt="Aviso amarillo de cuánto separar para la tarjeta"></div></div>
+<div class="st">💳 Cuánto separar</div><ol class="n st"><li><span>Cada compra con tarjeta, pasa ese monto a <b>BCP Pago Tarjeta</b>. Al anotarla, Dodo te lo recuerda.</span></li><li><span>En <b>Hoy</b> sale el aviso amarillo «Separa S/ X»: lo que debes en la tarjeta − lo que ya separaste.</span></li><li><span><b>Tócalo</b> y se llena el traslado solo. Revisa de qué cuenta sale y <b>Guardar</b>.</span></li></ol></div>
+<div><div class="ph"><div class="scr"><img src="cuadre.jpg" alt="Ventana para cuadrar una cuenta con el banco"></div></div>
+<div class="st">🔎 Cuadrar con el banco</div><ol class="n st"><li><span><b>Análisis → Cuentas</b> → toca una cuenta.</span></li><li><span>Escribe lo que dice tu app del banco → <b>Comparar</b>.</span></li><li><span>✅ Cuadra, o ⚠️ te dice cuánto falta anotar. Si no encuentras la diferencia, <b>Ajustar</b> (no cuenta como gasto).</span></li></ol></div>
+<div><div class="ph"><div class="scr tall"><img src="a_cta.jpg" alt="Cuentas en tarjetas de color"></div></div>
+<div class="st">🏦 Tus cuentas</div><ol class="n st"><li><span>Cada cuenta es una tarjeta de color con su saldo.</span></li><li><span>Debajo dice «✔ cuadró el …» para saber cuándo la revisaste.</span></li><li><span>Hazlo <b>una vez por semana</b>, el día que respaldas.</span></li></ol></div>
+</div></div></section>
+
+<!-- PROYECCION -->
+<section class="s" id="pf"><div class="wrap">
+<span class="k">Plan y proyección</span><h2>📸 ¿Con cuánto terminas el año?</h2>
+<div class="two">
+<div><div class="ph"><div class="scr"><img src="pf.jpg" alt="Fotos PF0, PF1 y Ahora de la proyección"></div></div></div>
+<div><ol class="n st">
+<li><span><b>Análisis → Plan 2027</b>, tarjeta «📸 ¿Con cuánto terminas?».</span></li>
+<li><span><b>PF0</b> = tu plan. Se congela solo el 1-ene y ya no cambia.</span></li>
+<li><span><b>PF1, PF2…</b> = una foto por mes (se congela el día 5 del mes siguiente): lo <b>real</b> hasta ese cierre + tu plan del resto del año.</span></li>
+<li><span><b>Ahora</b> se mueve en tiempo real con cada gasto o ingreso.</span></li>
+<li><span><b>Toca una foto</b>: ves si cambió por ingresos, gastos, cambios a tu plan o cambios de tasa (con los intereses que eso gana o deja de ganar).</span></li>
+<li><span><b>🔎 ¿Moviste la plata?</b> compara lo que dicen tus números con lo que de verdad hay en tus cuentas de ahorro.</span></li>
+<li><span><b>📈 Tasas e intereses</b>: intereses como el banco (cada día sobre el saldo del día, abonados a fin de mes; el plazo fijo se cobra al vencer). Si una tasa cambiará, prográmala ahí.</span></li>
+</ol></div></div></div></section>
+
+<!-- METAS -->
+<section class="s" id="metas"><div class="wrap">
+<span class="k">9 · Pestaña Metas</span><h2>🎯 Metas: ahorro, Mi 2027 y Aprendizaje</h2>
+<p class="lead">Arriba hay 3 botones para cambiar de sección.</p>
+<div class="car">
+<div><div class="ph"><div class="scr tall"><img src="g_aho.jpg" alt="Metas de ahorro"></div></div><h3>💰 Ahorro</h3><p>Como en Tavi: separas tu ahorro en metas (Fondo de paz mental, Concierto EXO…). <b>Apartar</b> suma plata a una meta, <b>Usar</b> la saca. «+ Meta» crea otra.</p></div>
+<div><div class="ph"><div class="scr tall"><img src="g_mi.jpg" alt="Mi 2027"></div></div><h3>🧭 Mi 2027</h3><p>Calendario: más verde = más hábitos ese día. <b>Toca un día</b> para ver tu plan y marcarlo. Abajo tus metas del año, mes a mes y tus hitos (✎ editar, ✔ logrado).</p></div>
+<div><div class="ph"><div class="scr tall"><img src="g_apr.jpg" alt="Aprendizaje"></div></div><h3>📚 Aprendizaje</h3><p>Tus libros, cursos (con su enlace) y registro de horas por trimestre. Agrega, edita o borra lo que quieras.</p></div>
+</div>
+<div class="tip">Todo en Metas se puede <b>agregar (+), editar (✎) y borrar</b>.</div>
+</div></section>
+
+<!-- MAS -->
+<section class="s" id="mas"><div class="wrap">
+<span class="k">10 · Pestaña Más</span><h2>⋯ Más: respaldo, Excel y ajustes</h2>
+<div class="two">
+<div><div class="ph"><div class="scr tall"><img src="mas.jpg" alt="Pantalla Más con respaldo, Excel, año nuevo y seguridad">
+<span class="pin" style="left:3%;top:9.8%">1</span><span class="pin" style="left:3%;top:33%">2</span><span class="pin" style="left:3%;top:57%">3</span><span class="pin" style="left:3%;top:74%">4</span></div></div><p class="cap sl">Desliza dentro del celular ↕</p></div>
+<div><ol class="n">
+<li><span><b>☁ Respaldo.</b> <b>Respaldar ahora</b> → Guardar en Archivos → OneDrive → Documents → E.C. <b>Restaurar</b>: trae un respaldo (celular nuevo). <b>Complemento</b>: solo si yo te mando uno.</span></li>
+<li><span><b>📊 Excel.</b> <b>Descargar Excel</b>: te arma tu Finanzas_Personales con todas las hojas y colores. <b>Pegar filas</b>: copias filas del banco o Excel y las pegas de golpe (detecta repetidas).</span></li>
+<li><span><b>🎉 Año nuevo.</b> «Armar mi 2028»: se activa el 1 de diciembre de 2027. Arma tu plan, presupuesto y Mi año siguiente. Tu historia no se toca.</span></li>
+<li><span><b>🔒 Seguridad.</b> Activar Face ID, cambiar PIN, bloquear. ⚠️ «Borrar todo» borra Dodo de este iPhone: no lo toques.</span></li>
+</ol>
+<h3 style="font-size:20px;margin:22px 0 10px">Más abajo</h3>
+<ul class="d">
+<li><b>📋 Reglas:</b> si la descripción contiene X → comercio y subcategoría Y. Gana la primera. Busca, edita o crea.</li>
+<li><b>🏦 Cuentas:</b> agrega o quita cuentas. <b>💵 Dólares:</b> tu saldo en US$.</li>
+<li><b>🏷️ Subcategorías:</b> la lista, crear nuevas y los botones <b>🧺 Sobre / 📅 Del mes</b> y <b>🐜 Hormiga / — No hormiga</b> de cada una.</li>
+<li><b>🤝 Personas y deudas:</b> lo que alguien te debía de antes, y lo que tú debes.</li>
+<li><b>⚙️ Parámetros:</b> umbral hormiga y ahorro anterior.</li>
+</ul></div>
+</div></div></section>
+
+<!-- RUTINA -->
+<section class="s" id="rutina" style="border-bottom:0"><div class="wrap">
+<span class="k">11 · Tu rutina</span><h2>📅 Cómo usar Dodo sin complicarte</h2>
+<table class="r">
+<tr><th>Cuándo</th><th>Qué hacer</th><th>Tiempo</th></tr>
+<tr><td><b>Cada gasto</b> (o cada 2-3 días)</td><td>Hoy → Anotar. Desde Yape/BCP copia la descripción tal cual.</td><td>10 s</td></tr>
+<tr><td><b>Cada semana</b></td><td>Ve tu historia semanal · revisa ⚠ en Movimientos · <b>Respaldar</b> y borra el respaldo viejo de E.C.</td><td>3 min</td></tr>
+<tr><td><b>Cada quincena</b> (cobro)</td><td>Anota el sueldo y tus traspasos al ahorro (Entre mis cuentas). Revisa que Cuentas cuadre con el banco.</td><td>5 min</td></tr>
+<tr><td><b>Cada mes</b></td><td>Historia del mes · Presupuesto (dónde te pasaste) · 🧺 Sobres: ¿está la plata en Colchón Sobrante? · 🐜 Hormiga.</td><td>10 min</td></tr>
+<tr><td><b>Cada diciembre</b></td><td>Más → Armar mi año siguiente.</td><td>15 min</td></tr>
+</table>
+<div class="tip" style="margin-top:20px">🐤 <b>Regla de oro:</b> lo que no está respaldado solo vive en tu celular. Respalda cada semana.</div>
+</div></section>
+
+<script>
+document.querySelectorAll('.scr.tall').forEach(s=>{const d=document.createElement('div');d.style.position='relative';while(s.firstChild)d.appendChild(s.firstChild);s.appendChild(d)});
+{const L=[...document.querySelectorAll('#idx a')],S=L.map(a=>document.querySelector(a.getAttribute('href')));
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){const i=S.indexOf(e.target);L.forEach((a,j)=>a.classList.toggle('on',j===i));{const w=document.getElementById('idx');w.scrollTo({left:L[i].offsetLeft-w.clientWidth/2+L[i].offsetWidth/2,behavior:'smooth'})}}}),{rootMargin:'-45% 0px -50% 0px'});S.forEach(s=>io.observe(s));}
+</script>
+</body>
+</html>

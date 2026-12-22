@@ -705,7 +705,7 @@ function cuadre(cta) {
 function ayuda() {
   const sec = { hoy: 'hoy', movs: 'movs', metas: 'metas', mas: 'mas', analisis: { plan: 'pf', pres: 'sobres', cta: 'tarjeta', tar: 'tarjeta', panel: 'analisis' }[S.a] || 'analisis' }[S.view] || 'abrir';
   let o = $('manual'); if (!o) { o = document.createElement('div'); o.id = 'manual'; o.innerHTML = `<div class="mbar"><b>📖 Manual de Dodo</b><button type="button" id="man-x" aria-label="Cerrar">✕</button></div><iframe title="Manual de Dodo"></iframe>`; document.body.appendChild(o); o.querySelector('#man-x').onclick = () => { o.style.display = 'none'; document.body.style.overflow = ''; }; }
-  const fr = o.querySelector('iframe'); fr.onload = () => setTimeout(() => { try { fr.contentDocument.getElementById(sec)?.scrollIntoView(); } catch {} }, 250); fr.src = 'manual/index.html#' + sec; o.style.display = 'flex'; document.body.style.overflow = 'hidden';
+  const fr = o.querySelector('iframe'); fr.onload = () => setTimeout(() => { try { fr.contentDocument.getElementById(sec)?.scrollIntoView(); } catch {} }, 250); fr.src = 'manual.html#' + sec; o.style.display = 'flex'; document.body.style.overflow = 'hidden';
 }
 $('helpbtn').addEventListener('click', ayuda);
 function aTar() {
@@ -1141,7 +1141,7 @@ document.addEventListener('click', e => { const s = e.target.closest('#v-hoy [da
 /* ---------- MÁS ---------- */
 function renderMas() {
   const c = C(), lb = S.D.meta?.lastBackup;
-  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v7.3 · 22 dic 2026</span></div><div class="menu">
+  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v7.4 · 22 dic 2026</span></div><div class="menu">
   <div class="card"><h3>☁ Respaldo</h3><p class="sm sl" style="margin:0">${lb ? 'Último: ' + esc(new Date(lb).toLocaleString('es-PE')) : 'Aún no respaldas.'} Se guarda un archivo cifrado con tu PIN. En el menú elige la app <b>OneDrive</b> → E.C.</p><button class="pri" id="x-bk">Respaldar ahora</button><button id="x-rs">Restaurar desde un respaldo</button><button class="ghost" id="x-patch">Cargar un complemento</button></div>
   <div class="card"><h3>📊 Excel</h3><p class="sm sl" style="margin:0">Descarga un Excel con el formato de tu Finanzas_Personales: Panel, Movimientos (mismas columnas), Gastos del mes, Resumen por año, Categorías, Comercios, Cuentas, Me deben, Diario, Presupuesto, Reglas y Config, con sus colores.</p><button class="pri" id="x-xl">Descargar Excel</button><button id="x-paste">Pegar filas desde Excel o del banco</button></div>
   <div class="card"><h3>🎉 Año nuevo</h3><p class="sm sl" style="margin:0">Cada diciembre: arma tu plan, presupuesto, Mi y Aprendizaje del año siguiente. Tu historia no se toca.</p>${(C().plan?.anio || 0) > yearNow() || ((C().plan?.anio || 0) === yearNow() && new Date().getMonth() < 11) ? `<button class="pri" disabled>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button><p class="xs sl" style="margin:0">Se activa el 1 de diciembre de ${C().plan?.anio || yearNow()}.</p>` : `<button class="pri" data-newyear>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button>`}</div>
