@@ -259,6 +259,7 @@ function racha() {
 }
 function diaryFor(ws) { return (C().diario || []).find(x => x.f === ws); }
 function renderHoy(nav) {
+  if (C().plan && !C().plan.snap && today() >= `${C().plan.anio}-01-01`) savingsPlan(); // congela el PF0 apenas abres Dodo en el año nuevo
   const d = dayInfo();
   const fh = new Date().toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', ''), mesl = MESL[new Date().getMonth()], dias = `${d.rest} ${d.rest === 1 ? 'día' : 'días'}`;
   const [lbl, big, sub] = d.libre < 0 ? ['Ya pasaste tu presupuesto del día a día por', -d.libre, `Gastaste ${fmt0(d.gm)} de los ${fmt0(d.tope)} para el día a día de ${mesl}. Lo ideal: no gastar más hasta fin de mes (faltan ${dias}, contando hoy).`]
@@ -700,6 +701,13 @@ function cuadre(cta) {
     $('cq-aj').onclick = () => ask('¿Ajustar la diferencia?', `Se anota un movimiento de ${fmt(Math.abs(dif))} como «ajuste de cuadre» (no cuenta como gasto ni ingreso) para que Dodo quede igual a tu banco.`, 'Sí, ajustar', () => { S.D.movs.push({ id: uid(), f: today(), c: cta, d: 'Ajuste de cuadre', cg: dif < 0 ? -dif : 0, ab: dif > 0 ? dif : 0, sm: 'Traslado desde/hacia cuenta no registrada', det: 'cuadre con el banco', ts: Date.now() }); C().cuadre[cta].ok = true; changed(false); d.close(); toast('Ajustado · ya cuadra con tu banco'); });
   });
 }
+/* AYUDA: el manual con fotos (datos inventados) vive en /manual y se abre aquí dentro */
+function ayuda() {
+  const sec = { hoy: 'hoy', movs: 'movs', metas: 'metas', mas: 'mas', analisis: { plan: 'pf', pres: 'sobres', cta: 'tarjeta', tar: 'tarjeta', panel: 'analisis' }[S.a] || 'analisis' }[S.view] || 'abrir';
+  let o = $('manual'); if (!o) { o = document.createElement('div'); o.id = 'manual'; o.innerHTML = `<div class="mbar"><b>📖 Manual de Dodo</b><button type="button" id="man-x" aria-label="Cerrar">✕</button></div><iframe title="Manual de Dodo"></iframe>`; document.body.appendChild(o); o.querySelector('#man-x').onclick = () => { o.style.display = 'none'; document.body.style.overflow = ''; }; }
+  const fr = o.querySelector('iframe'); fr.onload = () => setTimeout(() => { try { fr.contentDocument.getElementById(sec)?.scrollIntoView(); } catch {} }, 250); fr.src = 'manual/index.html#' + sec; o.style.display = 'flex'; document.body.style.overflow = 'hidden';
+}
+$('helpbtn').addEventListener('click', ayuda);
 function aTar() {
   $('a-tit').textContent = 'Tus tarjetas'; const T = tarjetasInfo();
   if (!T.length) return '<p class="sl">No tienes tarjetas configuradas.</p>';
@@ -1133,7 +1141,7 @@ document.addEventListener('click', e => { const s = e.target.closest('#v-hoy [da
 /* ---------- MÁS ---------- */
 function renderMas() {
   const c = C(), lb = S.D.meta?.lastBackup;
-  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v7.1 · 22 dic 2026</span></div><div class="menu">
+  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v7.3 · 22 dic 2026</span></div><div class="menu">
   <div class="card"><h3>☁ Respaldo</h3><p class="sm sl" style="margin:0">${lb ? 'Último: ' + esc(new Date(lb).toLocaleString('es-PE')) : 'Aún no respaldas.'} Se guarda un archivo cifrado con tu PIN. En el menú elige la app <b>OneDrive</b> → E.C.</p><button class="pri" id="x-bk">Respaldar ahora</button><button id="x-rs">Restaurar desde un respaldo</button><button class="ghost" id="x-patch">Cargar un complemento</button></div>
   <div class="card"><h3>📊 Excel</h3><p class="sm sl" style="margin:0">Descarga un Excel con el formato de tu Finanzas_Personales: Panel, Movimientos (mismas columnas), Gastos del mes, Resumen por año, Categorías, Comercios, Cuentas, Me deben, Diario, Presupuesto, Reglas y Config, con sus colores.</p><button class="pri" id="x-xl">Descargar Excel</button><button id="x-paste">Pegar filas desde Excel o del banco</button></div>
   <div class="card"><h3>🎉 Año nuevo</h3><p class="sm sl" style="margin:0">Cada diciembre: arma tu plan, presupuesto, Mi y Aprendizaje del año siguiente. Tu historia no se toca.</p>${(C().plan?.anio || 0) > yearNow() || ((C().plan?.anio || 0) === yearNow() && new Date().getMonth() < 11) ? `<button class="pri" disabled>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button><p class="xs sl" style="margin:0">Se activa el 1 de diciembre de ${C().plan?.anio || yearNow()}.</p>` : `<button class="pri" data-newyear>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button>`}</div>
