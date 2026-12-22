@@ -286,6 +286,7 @@ function renderHoy(nav) {
   { const ymN = today().slice(0, 7), ov = presCats(ymN).filter(c => c.over > 0.5); if (ov.length) al.push(`<a class="alert" href="#analisis" data-go="analisis:pres" data-ym="${ymN}">🔴 Te pasaste en: <b>${esc(ov.slice(0, 3).map(c => c.c).join(', '))}${ov.length > 3 ? ` y ${ov.length - 3} más` : ''}</b> · ver</a>`); }
   { const SB = [...sobresAll().values()], tot = SB.reduce((t, x) => t + Math.max(0, x.saldo), 0); if (tot > 0.5) al.push(`<a class="alert" href="#analisis" data-go="analisis:pres" data-ym="${today().slice(0, 7)}">🧺 Tienes <b class="num">${esc(fmt(tot))}</b> guardados en tus sobres · ver</a>`); }
   { const dm = new Date().getDate(); if (C().plan && dm >= 5 && dm <= 12) { const SP = savingsPlan(), k = SP ? (SP.nowI === 13 ? 12 : SP.nowI - 1) : 0, f = SP?.fotos?.[k]; if (f) { const d0 = f.end - SP.presEnd; al.push(`<a class="alert" href="#analisis" data-go="analisis:plan">📸 Cerraste ${esc(MESL[k - 1])}: terminarías ${SP.y} con <b class="num">${esc(fmt0(f.end))}</b> <span class="${d0 < -0.5 ? 'neg' : 'pos'}">(${d0 >= 0 ? '+' : '−'}${esc(fmt0(Math.abs(d0)).replace('−', ''))} vs tu plan)</span></a>`); } } }
+  for (const x of separar()) if (x.sep > 0.5) al.push(`<button type="button" class="alert" data-sep="${esc(x.res)}|${x.sep}" style="width:100%;text-align:left;border:0;background:#fef3c7;color:#101418;font:inherit;font-weight:600">💳 Separa <b class="num">${esc(fmt(x.sep))}</b> en ${esc(x.res)}<br><span class="xs" style="font-weight:500">Debes ${esc(fmt(x.deuda))} en tu ${esc(x.t.n)} y ahí tienes ${esc(fmt(x.tiene))} · toca para anotar el traslado</span></button>`);
   for (const t of tarjetasInfo()) if (t.falta > 0.5) al.push(`<a class="alert" href="#analisis" data-go="analisis:tar">💳 ${esc(t.n)}: paga <b class="num">${esc(fmt(t.falta))}</b> antes del ${esc(dshort(t.limite))}</a>`);
   const td = teDeben(); if (td > 0.5) al.push(`<a class="alert" href="#analisis" data-go="analisis:deb">🤝 Te deben <b class="num">${esc(fmt(td))}</b></a>`);
   const nx = nextAgenda(); if (nx) al.push(`<a class="alert" href="#analisis" data-go="analisis:age">📌 ${esc(dshort(nx.f))}: ${esc(nx.q.slice(0, 60))}${nx.m ? ` <b class="num">${esc(fmt0(nx.m))}</b>` : ''}</a>`);
@@ -296,6 +297,7 @@ function renderHoy(nav) {
   if (nav || !$('f').contains(document.activeElement)) formSetup();
 }
 document.addEventListener('click', e => {
+  const sp = e.target.closest('[data-sep]'); if (sp) { const [res, v] = sp.dataset.sep.split('|'); S.ft = 't'; formPreview(); $('f-monto').value = (+v).toFixed(2); $('f-dest').value = res; if ((S.P.ctaTipo.get($('f-cta').value) || 'Cuenta') !== 'Cuenta') { const o = C().cuentas.find(c => c.n === 'BCP Presupuesto') || C().cuentas.find(c => c.t === 'Cuenta'); if (o) $('f-cta').value = o.n; } $('f').scrollIntoView({ behavior: 'smooth', block: 'start' }); toast('Revisa de qué cuenta sale y toca Guardar'); return; }
   const b = e.target.closest('[data-mood]'); if (!b) return;
   const ws = b.dataset.ws, D = (C().diario ??= []); let x = D.find(z => z.f === ws); if (!x) { x = { f: ws, mood: '', why: '', next: '', ok: '' }; D.push(x); }
   x.mood = b.dataset.mood; save(); if (!$('story').contains(b)) render(); else { b.parentElement.querySelectorAll('button').forEach(z => z.setAttribute('aria-pressed', z === b)); }
@@ -348,6 +350,7 @@ $('f').onsubmit = e => {
   const k = S.D.movs.find(x => x.id === m.id)?._k;
   if (k && k.alerta === '⚠ Sin regla') msg = 'Anotado como «Sin clasificar»: elige su subcategoría cuando puedas';
   else if (k && k.gc > 0 && m.f === today()) { const a = dayInfo(); if (a.libre < 0) msg += ' · ojo: pasaste el presupuesto del mes'; else if (before.queda >= 0 && a.queda < 0) msg += ' · ya pasaste lo de hoy'; }
+  if (k && k.gc > 0 && S.P.ctaTipo.get(m.c) === 'Tarjeta de crédito') { const t = (C().tarjetas || []).find(x => x.c === m.c), res = t && resFor(t); if (res) msg += ` · 💳 no olvides pasar ${fmt(k.gc)} a ${res}`; }
   toast(msg);
 };
 function resetForm() { ['f-monto', 'f-desc', 'f-det'].forEach(i => $(i).value = ''); $('f-sub').value = ''; $('f-fecha').value = today(); $('f-fecha2').value = today(); S.dl = 0; formSetup(); }
@@ -500,6 +503,7 @@ $('a-body').addEventListener('click', e => {
   const cb = e.target.closest('.catb'); if (cb) { const sx = cb.nextElementSibling; sx.hidden = !sx.hidden; cb.setAttribute('aria-expanded', !sx.hidden); return; }
   const pe = e.target.closest('[data-pedit]'); if (pe) return editPres(pe.dataset.pedit, pe.dataset.ym);
   const sbb = e.target.closest('[data-sob]'); if (sbb) return sobreSheet(sbb.dataset.sob, sbb.dataset.ym);
+  const cq = e.target.closest('[data-cuad]'); if (cq) return cuadre(cq.dataset.cuad);
   const pm = e.target.closest('[data-pmov]'); if (pm) { const [sub, ym] = pm.dataset.pmov.split('|'); return detail(`${sub} · ${cap(MESL[+ym.slice(5) - 1])}`, S.D.movs.filter(m => m._k.ym === ym && m._k.sub === sub && m._k.gc), { by: 'co', val: m => m._k.gc }); }
   const sd = e.target.closest('[data-sdiary]'); if (sd) return editDiary(sd.dataset.sdiary);
   const st = e.target.closest('[data-story]'); if (st) return openStory(st.dataset.story);
@@ -657,7 +661,7 @@ function aCta() {
   const pos = cs.map(c => ({ k: c.n, v: Math.max(0, S.bal.bal.get(c.n) || 0) })).filter(x => x.v > 0.5).sort((a, b) => b.v - a.v);
   let h = `<div class="kpis"><div class="hl">Total hoy (cuentas − tarjetas)<b class="num">${esc(fmt(tot))}</b></div>${(C().usd || []).map(u => `<div>${esc(u.n)}<b class="num">US$ ${esc((+u.s).toFixed(2))}</b><small>al ${esc(u.f || '')} · se edita en Más</small></div>`).join('')}</div>`;
   { const TC = ['#4f46e5', '#0ea5e9', '#10b981', '#8b5cf6', '#ec4899', '#f59e0b', '#14b8a6', '#6366f1', '#ef4444', '#84cc16', '#06b6d4', '#d946ef'], live = cs.filter(c => Math.abs(S.bal.bal.get(c.n) || 0) > 0.5);
-    if (live.length) h += `<div class="tiles" style="margin-top:12px">${live.map((c, i) => { const v = S.bal.bal.get(c.n) || 0, col = c.t === 'Tarjeta de crédito' ? '#ef4444' : TC[i % TC.length]; return `<div class="tile" style="background:${col}"><span>${esc(c.n)}</span><b class="num">${esc(fmt(v))}</b></div>`; }).join('')}</div>`; }
+    if (live.length) h += `<div class="tiles" style="margin-top:12px">${live.map((c, i) => { const v = S.bal.bal.get(c.n) || 0, col = c.t === 'Tarjeta de crédito' ? '#ef4444' : TC[i % TC.length]; const q = C().cuadre?.[c.n]; return `<button type="button" class="tile" data-cuad="${esc(c.n)}" style="background:${col};border:0;text-align:left;font:inherit;cursor:pointer"><span>${esc(c.n)}</span><b class="num">${esc(fmt(v))}</b><small style="font-size:11px;opacity:.9">${q ? (q.ok ? '✔ cuadró el ' : '⚠ revisado el ') + esc(dshort(q.f)) : 'toca para cuadrar'}</small></button>`; }).join('')}</div><p class="xs sl" style="margin:6px 0 0">🔎 Toca una cuenta para compararla con lo que dice tu banco.</p>`; }
   if (pos.length) h += `<div class="card" style="margin-top:14px"><h3 style="margin-bottom:8px">Dónde está tu plata</h3>${donut(pos, { center: fmt0(pos.reduce((s, x) => s + x.v, 0)), sub: 'en cuentas', id: 'cta' })}</div>`;
   for (const [t, lab] of [['Cuenta', 'Cuentas'], ['Reserva pago tarjeta', 'Reservas para pagar tarjetas'], ['Tarjeta de crédito', 'Tarjetas (negativo = lo que debes)']]) {
     const L = cs.filter(c => c.t === t); if (!L.length) continue;
@@ -679,11 +683,29 @@ function tarjetasInfo() {
   }
   return out;
 }
+// cuenta donde separas la plata para pagar cada tarjeta (BCP Tarjeta VISA → BCP Pago Tarjeta, Ripley Tarjeta → Ripley Soles)
+function resFor(t) { if (t.res) return t.res; const w = (t.c || '').split(' ')[0].toLowerCase(); return C().cuentas.find(c => c.t === 'Reserva pago tarjeta' && c.n.toLowerCase().startsWith(w))?.n || null; }
+function separar() { const out = []; for (const t of tarjetasInfo()) { const res = resFor(t); if (!res) continue; const tiene = S.bal.bal.get(res) || 0, sep = r2(t.deuda - tiene); out.push({ t, res, tiene, deuda: t.deuda, sep }); } return out; }
+// cuadre con el banco (como «Control de carga» del Excel)
+function cuadre(cta) {
+  const v = S.bal.bal.get(cta) || 0, tipo = S.P.ctaTipo.get(cta) || 'Cuenta', ult = S.D.movs.filter(m => m.c === cta).slice(0, 5);
+  dialog(`<h3>🔎 Cuadrar ${esc(cta)}</h3><p class="sm" style="margin:0">Según Dodo: <b class="num">${esc(fmt(v))}</b>${tipo === 'Tarjeta de crédito' ? ' (negativo = lo que debes)' : ''}</p>
+  <div style="margin-top:10px"><label for="cq-v">¿Cuánto dice tu app del banco hoy?</label><input id="cq-v" inputmode="decimal" placeholder="${tipo === 'Tarjeta de crédito' ? 'Ej. -968.10 (deuda)' : 'Ej. 155.92'}"></div><p id="cq-r" class="sm" style="margin:8px 0 0"></p>
+  <details style="margin-top:8px"><summary class="sm" style="cursor:pointer;font-weight:700">Tus últimos movimientos aquí</summary><div class="list">${ult.map(mvRow).join('') || '<p class="xs sl">Sin movimientos.</p>'}</div></details>
+  <div class="row" style="margin-top:12px"><button class="pri" id="cq-ok">Comparar</button><button class="ghost" id="cq-aj" hidden>Ajustar la diferencia</button><button data-close>Cerrar</button></div>`, d => {
+    let dif = 0, b = 0;
+    $('cq-ok').onclick = () => { b = num($('cq-v').value); if (!isFinite(b)) return toast('Escribe el saldo de tu banco'); dif = r2(b - v); const ok = Math.abs(dif) < 0.01; (C().cuadre ??= {})[cta] = { f: today(), banco: b, ok }; save();
+      $('cq-r').innerHTML = ok ? '✅ <b>Cuadra perfecto.</b> Todo está anotado.' : `⚠️ Diferencia de <b class="num ${dif < 0 ? 'neg' : 'pos'}">${esc(fmt(dif))}</b>. ${dif < 0 ? 'En el banco hay MENOS: seguro falta anotar un gasto o un traslado.' : 'En el banco hay MÁS: seguro falta anotar un ingreso (o un interés).'} Revisa tus movimientos del banco de los últimos días y anótalo. Si no encuentras de dónde sale, puedes ajustarla.`;
+      $('cq-aj').hidden = ok; };
+    $('cq-aj').onclick = () => ask('¿Ajustar la diferencia?', `Se anota un movimiento de ${fmt(Math.abs(dif))} como «ajuste de cuadre» (no cuenta como gasto ni ingreso) para que Dodo quede igual a tu banco.`, 'Sí, ajustar', () => { S.D.movs.push({ id: uid(), f: today(), c: cta, d: 'Ajuste de cuadre', cg: dif < 0 ? -dif : 0, ab: dif > 0 ? dif : 0, sm: 'Traslado desde/hacia cuenta no registrada', det: 'cuadre con el banco', ts: Date.now() }); C().cuadre[cta].ok = true; changed(false); d.close(); toast('Ajustado · ya cuadra con tu banco'); });
+  });
+}
 function aTar() {
   $('a-tit').textContent = 'Tus tarjetas'; const T = tarjetasInfo();
   if (!T.length) return '<p class="sl">No tienes tarjetas configuradas.</p>';
-  return T.map(t => `<div class="card" style="margin-top:10px"><div class="row sp"><h3>💳 ${esc(t.n)}</h3><span class="xs sl">línea ${esc(fmt0(t.linea))}</span></div><p class="xs sl" style="margin:4px 0 10px">${esc(t.est)} · cierra el día ${t.cierre}, pagas hasta el día ${t.pago} del mes siguiente.</p>
-  <div class="kpis"><div class="${t.falta > 0.5 ? 'hl' : ''}">Te falta pagar<b class="num">${esc(fmt(t.falta))}</b><small>${t.falta > 0.5 ? `antes del ${esc(dlong(t.limite))}` : '✔ Nada pendiente'}</small></div><div>Ciclo abierto<b class="num">${esc(fmt(t.ciclo))}</b><small>cierra el ${esc(dshort(t.proxCierre))}</small></div><div>Deuda total hoy<b class="num">${esc(fmt(t.deuda))}</b><small>uso de línea ${pct(t.uso)} · ideal 10%–30%</small></div></div></div>`).join('');
+  const SEP = separar();
+  return T.map(t => { const x = SEP.find(z => z.t.c === t.c); return (x ? `<div class="card" style="margin-top:10px;background:${x.sep > 0.5 ? '#fef3c7' : 'var(--cd)'}"><b>🐷 ${esc(x.res)}</b><p class="sm" style="margin:4px 0 0">Debes <b class="num">${esc(fmt(x.deuda))}</b> en tu ${esc(t.n)} · separaste <b class="num">${esc(fmt(x.tiene))}</b> → ${x.sep > 0.5 ? `<b class="neg">falta separar ${esc(fmt(x.sep))}</b>` : '✅ ya tienes todo separado'}</p></div>` : '') + `<div class="card" style="margin-top:10px"><div class="row sp"><h3>💳 ${esc(t.n)}</h3><span class="xs sl">línea ${esc(fmt0(t.linea))}</span></div><p class="xs sl" style="margin:4px 0 10px">${esc(t.est)} · cierra el día ${t.cierre}, pagas hasta el día ${t.pago} del mes siguiente.</p>
+  <div class="kpis"><div class="${t.falta > 0.5 ? 'hl' : ''}">Te falta pagar<b class="num">${esc(fmt(t.falta))}</b><small>${t.falta > 0.5 ? `antes del ${esc(dlong(t.limite))}` : '✔ Nada pendiente'}</small></div><div>Ciclo abierto<b class="num">${esc(fmt(t.ciclo))}</b><small>cierra el ${esc(dshort(t.proxCierre))}</small></div><div>Deuda total hoy<b class="num">${esc(fmt(t.deuda))}</b><small>uso de línea ${pct(t.uso)} · ideal 10%–30%</small></div></div></div>`; }).join('');
 }
 function aSue() {
   const y = S.ay, emp = C().empresas || []; $('a-tit').textContent = `Tus sueldos · ${y}`;
@@ -1084,23 +1106,34 @@ function monthSlides(ym) {
   ];
 }
 function openStory(key) { const [t, v] = key.split(':'); SL = t === 'w' ? weekSlides(v) : monthSlides(v); si = 0; $('story').style.display = 'flex'; document.body.style.overflow = 'hidden'; drawStory(); }
+let stRem = 7000, stStart = 0, stPaused = false, stHold = 0, stHeld = false;
 function drawStory() {
-  clearTimeout(stT); const st = $('story');
-  st.innerHTML = `<div class="prog">${SL.map((_, i) => `<i><b style="width:${i < si ? 100 : 0}%"></b></i>`).join('')}</div><button class="x" aria-label="Cerrar">✕</button><button class="tap" style="left:0" data-sv="-1" aria-label="Anterior"></button><button class="tap" style="right:0" data-sv="1" aria-label="Siguiente"></button><div class="slide">${SL[si]}</div>`;
+  clearTimeout(stT); const st = $('story'); stPaused = false; stRem = 7000;
+  st.innerHTML = `<div class="prog">${SL.map((_, i) => `<i><b style="width:${i < si ? 100 : 0}%"></b></i>`).join('')}</div><button class="x" aria-label="Cerrar">✕</button><button class="pz" aria-label="Pausar" aria-pressed="false">⏸</button><span class="pzl" hidden>⏸ Pausado · toca ▶ para seguir</span><button class="tap" style="left:0" data-sv="-1" aria-label="Anterior"></button><button class="tap" style="right:0" data-sv="1" aria-label="Siguiente"></button><div class="slide">${SL[si]}</div>`;
   st.querySelectorAll('[data-to]').forEach(countUp);
-  const bar = st.querySelectorAll('.prog b')[si]; requestAnimationFrame(() => { bar.style.transition = 'width 7s linear'; bar.style.width = '100%'; });
-  stT = setTimeout(() => stNext(1), 7000);
+  stRun();
 }
+function stBar() { return $('story').querySelectorAll('.prog b')[si]; }
+function stRun() { const bar = stBar(); stStart = Date.now(); requestAnimationFrame(() => { bar.style.transition = `width ${stRem}ms linear`; bar.style.width = '100%'; }); clearTimeout(stT); stT = setTimeout(() => stNext(1), stRem); }
+function stPause(on) {
+  if (on === stPaused) return; stPaused = on; const st = $('story'), bar = stBar(), pz = st.querySelector('.pz'), l = st.querySelector('.pzl');
+  if (on) { clearTimeout(stT); stRem = Math.max(300, stRem - (Date.now() - stStart)); const w = getComputedStyle(bar).width; bar.style.transition = 'none'; bar.style.width = w; }
+  else stRun();
+  if (pz) { pz.textContent = on ? '▶' : '⏸'; pz.setAttribute('aria-pressed', on); pz.setAttribute('aria-label', on ? 'Seguir' : 'Pausar'); } if (l) l.hidden = !on;
+}
+// mantener presionado = pausa (como Instagram); soltar = sigue
+$('story').addEventListener('pointerdown', e => { if (e.target.closest('.x,.pz')) return; stHeld = false; clearTimeout(stHold); stHold = setTimeout(() => { stHeld = true; stPause(true); }, 220); });
+['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => $('story').addEventListener(ev, () => { clearTimeout(stHold); if (stHeld && !$('story').querySelector('.pz[aria-pressed=true].fijo')) stPause(false); }));
 function stNext(d) { si += d; if (si < 0) si = 0; if (si >= SL.length) return stClose(); drawStory(); }
 function stClose() { clearTimeout(stT); $('story').style.display = 'none'; document.body.style.overflow = ''; render(); }
-$('story').addEventListener('click', e => { if (e.target.closest('.x')) return stClose(); const t = e.target.closest('[data-sv]'); if (t) stNext(+t.dataset.sv); if (e.target.closest('[data-go]')) stClose(); if (e.target.closest('[data-mood]')) clearTimeout(stT); });
+$('story').addEventListener('click', e => { if (e.target.closest('.x')) return stClose(); const pz = e.target.closest('.pz'); if (pz) { const on = !stPaused; stPause(on); pz.classList.toggle('fijo', on); return; } if (stHeld) { stHeld = false; return; } const t = e.target.closest('[data-sv]'); if (t) { if (stPaused) { stPaused = false; } stNext(+t.dataset.sv); } if (e.target.closest('[data-go]')) stClose(); if (e.target.closest('[data-mood]')) clearTimeout(stT); });
 addEventListener('keydown', e => { if ($('story').style.display !== 'flex') return; if (e.key === 'ArrowRight') stNext(1); if (e.key === 'ArrowLeft') stNext(-1); if (e.key === 'Escape') stClose(); });
 document.addEventListener('click', e => { const s = e.target.closest('#v-hoy [data-story]'); if (s) openStory(s.dataset.story); });
 
 /* ---------- MÁS ---------- */
 function renderMas() {
   const c = C(), lb = S.D.meta?.lastBackup;
-  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v6 · 22 dic 2026</span></div><div class="menu">
+  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v7 · 22 dic 2026</span></div><div class="menu">
   <div class="card"><h3>☁ Respaldo</h3><p class="sm sl" style="margin:0">${lb ? 'Último: ' + esc(new Date(lb).toLocaleString('es-PE')) : 'Aún no respaldas.'} Se guarda un archivo cifrado con tu PIN. En el menú elige la app <b>OneDrive</b> → E.C.</p><button class="pri" id="x-bk">Respaldar ahora</button><button id="x-rs">Restaurar desde un respaldo</button><button class="ghost" id="x-patch">Cargar un complemento</button></div>
   <div class="card"><h3>📊 Excel</h3><p class="sm sl" style="margin:0">Descarga un Excel con el formato de tu Finanzas_Personales: Panel, Movimientos (mismas columnas), Gastos del mes, Resumen por año, Categorías, Comercios, Cuentas, Me deben, Diario, Presupuesto, Reglas y Config, con sus colores.</p><button class="pri" id="x-xl">Descargar Excel</button><button id="x-paste">Pegar filas desde Excel o del banco</button></div>
   <div class="card"><h3>🎉 Año nuevo</h3><p class="sm sl" style="margin:0">Cada diciembre: arma tu plan, presupuesto, Mi y Aprendizaje del año siguiente. Tu historia no se toca.</p>${(C().plan?.anio || 0) > yearNow() || ((C().plan?.anio || 0) === yearNow() && new Date().getMonth() < 11) ? `<button class="pri" disabled>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button><p class="xs sl" style="margin:0">Se activa el 1 de diciembre de ${C().plan?.anio || yearNow()}.</p>` : `<button class="pri" data-newyear>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button>`}</div>
