@@ -291,6 +291,8 @@ function renderHoy(nav) {
   for (const t of tarjetasInfo()) if (t.falta > 0.5) al.push(`<a class="alert" href="#analisis" data-go="analisis:tar">💳 ${esc(t.n)}: paga <b class="num">${esc(fmt(t.falta))}</b> antes del ${esc(dshort(t.limite))}</a>`);
   const td = teDeben(); if (td > 0.5) al.push(`<a class="alert" href="#analisis" data-go="analisis:deb">🤝 Te deben <b class="num">${esc(fmt(td))}</b></a>`);
   const nx = nextAgenda(); if (nx) al.push(`<a class="alert" href="#analisis" data-go="analisis:age">📌 ${esc(dshort(nx.f))}: ${esc(nx.q.slice(0, 60))}${nx.m ? ` <b class="num">${esc(fmt0(nx.m))}</b>` : ''}</a>`);
+  { const y = +today().slice(0, 4), mo = +today().slice(5, 7), dm = +today().slice(8, 10); if (((mo === 5) || (mo === 6 && dm <= 15)) && !utilDe(y) && !C().utilNo?.[y]) al.push(`<div class="alert" style="background:#ecfdf5;color:#101418">💰 ¿Ya te llegaron tus utilidades ${y - 1} (OVOSUR, Manpower…)?<div class="row" style="gap:8px;margin-top:8px"><button type="button" class="pri" data-util="${y}" style="flex:1">Sí, anotarlas</button><button type="button" class="ghost" data-utilno="${y}" style="flex:1">No me tocó</button></div></div>`); }
+  al.push(ingresosCard());
   al.push(last7Card());
   $('h-alerts').innerHTML = al.join('');
   const hs = S.D.movs.filter(m => m.f === today());
@@ -298,6 +300,8 @@ function renderHoy(nav) {
   if (nav || !$('f').contains(document.activeElement)) formSetup();
 }
 document.addEventListener('click', e => {
+  const ut = e.target.closest('[data-util]'); if (ut) { S.ft = 'i'; formPreview(); $('f-det').value = `Utilidades ${+ut.dataset.util - 1}`; const so = [...$('f-sub').options].find(o => o.value === 'Sueldo / pagos PPA'); if (so) $('f-sub').value = so.value; formPreview(); $('f').scrollIntoView({ behavior: 'smooth', block: 'start' }); toast('Pon el monto, la cuenta y la empresa en Detalle (ej. «Utilidades 2026 OVOSUR») y toca Guardar'); return; }
+  const un = e.target.closest('[data-utilno]'); if (un) { (C().utilNo ??= {})[un.dataset.utilno] = true; save(); render(); toast('Listo, ya no te pregunto este año'); return; }
   const sp = e.target.closest('[data-sep]'); if (sp) { const [res, v] = sp.dataset.sep.split('|'); S.ft = 't'; formPreview(); $('f-monto').value = (+v).toFixed(2); $('f-dest').value = res; if ((S.P.ctaTipo.get($('f-cta').value) || 'Cuenta') !== 'Cuenta') { const o = C().cuentas.find(c => c.n === 'BCP Presupuesto') || C().cuentas.find(c => c.t === 'Cuenta'); if (o) $('f-cta').value = o.n; } $('f').scrollIntoView({ behavior: 'smooth', block: 'start' }); toast('Revisa de qué cuenta sale y toca Guardar'); return; }
   const b = e.target.closest('[data-mood]'); if (!b) return;
   const ws = b.dataset.ws, D = (C().diario ??= []); let x = D.find(z => z.f === ws); if (!x) { x = { f: ws, mood: '', why: '', next: '', ok: '' }; D.push(x); }
@@ -368,6 +372,32 @@ function areaChart(pts, { h = 150 } = {}) { // pts [{l, v}]
   const line = pts.map((p, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(p.v).toFixed(1)}`).join(' ');
   return `<svg viewBox="0 0 ${W} ${h}" width="100%" role="img" aria-label="Evolución"><defs><linearGradient id="ag" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--g)" stop-opacity=".35"/><stop offset="1" stop-color="var(--g)" stop-opacity="0"/></linearGradient></defs><path d="${line} L${X(pts.length - 1)},${h - 22} L${X(0)},${h - 22} Z" fill="url(#ag)"/><path d="${line}" fill="none" stroke="var(--g)" stroke-width="2.5" stroke-linejoin="round"/>${pts.map((p, i) => `<circle cx="${X(i)}" cy="${Y(p.v)}" r="${i === pts.length - 1 ? 4 : 2.5}" fill="var(--g)"><title>${esc(p.l)}: ${esc(fmt0(p.v))}</title></circle>${i % 2 === (pts.length - 1) % 2 ? `<text x="${X(i)}" y="${h - 6}" font-size="10" text-anchor="middle" fill="currentColor" opacity=".6">${esc(p.l)}</text>` : ''}`).join('')}<text x="${X(pts.length - 1) - 2}" y="${Y(pts.at(-1).v) - 8}" font-size="11" font-weight="800" text-anchor="end" fill="currentColor">${esc(fmt0(pts.at(-1).v))}</text></svg>`;
 }
+/* PRÓXIMOS INGRESOS: quincena, fin de mes, grati, CTS y utilidades (con montos del Plan o del último pago igual) */
+function sueldosAll() { return S.D.movs.filter(m => m._k.sub === 'Sueldo / pagos PPA' && m._k.ic > 0); }
+function proxIngresos() {
+  const t = today(), L = sueldosAll(), CT = S.D.movs.filter(m => m._k.ic > 0 && (m._k.sub === 'CTS depositada' || /\bCTS\b/i.test((m.det || '') + ' ' + m.d)) && !/INTER[EÉ]S/i.test((m.det || '') + ' ' + m.d));
+  const last = c => { const x = (c === '🏦 CTS' ? CT : L.filter(m => supCon(m) === c)).sort((a, b) => a.f < b.f ? 1 : -1)[0]; return x ? x._k.ic : 0; };
+  const got = (c, f) => (c === '🏦 CTS' ? CT : L.filter(m => supCon(m) === c)).find(m => m.f >= addDays(f, -7) && m.f <= addDays(f, 4));
+  const p = C().plan, ev = [], d0 = new Date(); d0.setDate(1); d0.setMonth(d0.getMonth() - 1);
+  for (let k = 0; k < 3; k++) { const y = d0.getFullYear(), m = d0.getMonth() + 1, r = p && p.anio === y ? p.ingresos?.[m - 1] : null;
+    const amt = (c, v) => r ? (+v || 0) : last(c);
+    ev.push({ c: '🌓 Quincena', f: bizDay(y, m, 15), v: amt('🌓 Quincena', r?.q) });
+    if (m === 7 || m === 12) ev.push({ c: '🎁 Gratificación', f: bizDay(y, m, 15), v: amt('🎁 Gratificación', r?.g) });
+    if (m === 5 || m === 11) ev.push({ c: '🏦 CTS', f: bizDay(y, m, 15), v: amt('🏦 CTS', r?.cts), n: 'va a tu cuenta CTS' });
+    ev.push({ c: '🌕 Fin de mes', f: bizDay(y, m, 31), v: r ? (+r.fm || 0) + (+r.o || 0) : last('🌕 Fin de mes') });
+    d0.setMonth(d0.getMonth() + 1); }
+  const out = ev.filter(e => e.v > 0 && e.f >= addDays(t, -7) && e.f <= addDays(t, 40)).map(e => ({ ...e, ok: got(e.c, e.f) }));
+  const y = +t.slice(0, 4), mo = +t.slice(5, 7);
+  if (mo >= 4 && mo <= 5 && !utilDe(y) && !C().utilNo?.[y]) out.push({ c: '💰 Utilidades', f: `${y}-05-31`, v: 0, n: `de ${y - 1} · el monto sale en tu hoja de liquidación`, win: true });
+  return out.sort((a, b) => a.f < b.f ? -1 : 1).slice(0, 5);
+}
+function utilDe(y) { return sueldosAll().find(m => m.f.startsWith(String(y)) && supCon(m) === '💰 Utilidades'); }
+function ingresosCard() {
+  const P = proxIngresos(); if (!P.length) return ''; const t = today();
+  const st = e => { if (e.ok) return `<span class="pos">✔ llegó ${esc(dshort(e.ok.f))}</span>`; if (e.win) return 'hasta fin de mayo'; const d = Math.round((pd(e.f) - pd(t)) / 864e5); return d < -4 ? '<span class="neg">⚠ aún no llega</span>' : d < 0 ? 'debió llegar · revisa' : d === 0 ? '<b>hoy</b>' : d === 1 ? 'mañana' : `${esc(dshort(e.f))} · en ${d} días`; };
+  return `<div class="card" style="margin-top:12px"><h3 style="margin-bottom:4px">💼 Tus próximos ingresos</h3>${P.map(e => `<div class="row sp" style="padding:8px 0;border-bottom:1px solid var(--ln);gap:8px"><span><b>${esc(e.c)}</b><br><span class="xs sl">${st(e)}${e.n ? ' · ' + esc(e.n) : ''}</span></span><b class="num">${e.ok ? esc(fmt(e.ok._k.ic)) : e.v ? '≈ ' + esc(fmt0(e.v)) : '—'}</b></div>`).join('')}<p class="xs sl" style="margin:6px 0 0">Montos según tu Plan ${p0()} o tu último pago igual. <a href="#analisis" data-go="analisis:sue" style="font-weight:700;color:var(--ink);text-decoration:none">Ver todos tus sueldos →</a></p></div>`;
+}
+const p0 = () => C().plan?.anio || '';
 function last7Card() {
   const days = Array.from({ length: 7 }, (_, i) => addDays(today(), i - 6)), v = days.map(() => 0);
   for (const m of S.D.movs) { if (m.f < days[0] || m.f > days[6] || !m._k.gc) continue; v[days.indexOf(m.f)] += m._k.gc; }
@@ -401,6 +431,7 @@ function mvRow(m) {
   return `<button type="button" class="mv" data-id="${esc(m.id)}">${ico(k.sub, k.cat)}<span><b>${esc(k.co)}${k.alerta ? `<span class="badge">${esc(k.alerta.replace('⚠ ', ''))}</span>` : ''}</b><span class="s"><span class="tag" style="--tc:${catCol(k.cat)}">${esc(k.sub || '—')}</span> ${esc(dshort(m.f))} · ${esc(m.det ? m.det + ' · ' : '')}${esc(m.c)}</span></span><span class="a num ${cls}">${sg}${esc(fmt(Math.abs(k.neto)).replace(/^−?S\/ /, ''))}</span></button>`;
 }
 document.addEventListener('click', e => { const b = e.target.closest('.mv'); if (b) editMov(b.dataset.id); });
+document.addEventListener('click', e => { const c = e.target.closest('[data-supe],[data-supc]'); if (!c) return; const F = (S.supF ??= { e: '', c: '' }); if (c.hasAttribute('data-supe')) F.e = c.dataset.supe; else F.c = c.dataset.supc; const y0 = scrollY; renderA(); scrollTo(0, y0); });
 function editMov(id) {
   const m = S.D.movs.find(x => x.id === id); if (!m) return; const k = m._k;
   dialog(`<div class="row sp"><h3>Movimiento</h3><button class="ghost" data-close aria-label="Cerrar">✕</button></div>
@@ -421,11 +452,11 @@ function editMov(id) {
 }
 
 /* detalle tocable: agrupa movimientos, aro + lista desplegable */
-function detail(title, movs, { by = 'sub', val = m => Math.abs(m._k.neto), sub = '', note = '' } = {}) {
-  const key = { sub: m => m._k.sub, cat: m => m._k.cat, co: m => m._k.co, cta: m => m.c }[by];
+function detail(title, movs, { by = 'sub', val = m => Math.abs(m._k.neto), sub = '', note = '', row = mvRow } = {}) {
+  const key = typeof by === 'function' ? by : { sub: m => m._k.sub, cat: m => m._k.cat, co: m => m._k.co, cta: m => m.c }[by];
   const G = new Map(); for (const m of movs) { const k = key(m); const o = G.get(k) || { v: 0, L: [] }; o.v += val(m); o.L.push(m); G.set(k, o); }
   const items = [...G.entries()].sort((a, b) => b[1].v - a[1].v).map(([k, o]) => ({ k, v: o.v, L: o.L })), tot = items.reduce((s, x) => s + x.v, 0);
-  const sec = items.map((x, i) => `<div class="grp"><button type="button" aria-expanded="false" data-tg><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${COLS[i % 12]};margin-right:6px"></i>${esc(x.k)} <span class="xs sl">· ${x.L.length} mov.</span></span><span class="num">${esc(fmt(x.v))}</span><div class="bar"><i style="width:${x.v / (items[0]?.v || 1) * 100}%;background:${COLS[i % 12]}"></i></div></button><div class="in" hidden>${x.L.slice(0, 80).map(mvRow).join('')}${x.L.length > 80 ? `<p class="xs sl">y ${x.L.length - 80} más…</p>` : ''}</div></div>`).join('');
+  const sec = items.map((x, i) => `<div class="grp"><button type="button" aria-expanded="false" data-tg><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${COLS[i % 12]};margin-right:6px"></i>${esc(x.k)} <span class="xs sl">· ${x.L.length} mov.</span></span><span class="num">${esc(fmt(x.v))}</span><div class="bar"><i style="width:${x.v / (items[0]?.v || 1) * 100}%;background:${COLS[i % 12]}"></i></div></button><div class="in" hidden>${x.L.slice(0, 80).map(row).join('')}${x.L.length > 80 ? `<p class="xs sl">y ${x.L.length - 80} más…</p>` : ''}</div></div>`).join('');
   dialog(`<div class="row sp"><h3>${esc(title)}</h3><button class="ghost" data-close aria-label="Cerrar">✕</button></div>${note ? `<p class="sm sl" style="margin:0">${note}</p>` : ''}${items.length ? donut(items.slice(0, 10), { center: fmt0(tot), sub: sub || `${movs.length} movimientos`, id: 'det' }) + sec : '<p class="sl">No hay movimientos en este periodo.</p>'}`, null, true);
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-tg]'); if (!b) return; const n = b.nextElementSibling; n.hidden = !n.hidden; b.setAttribute('aria-expanded', !n.hidden); });
@@ -499,8 +530,9 @@ function aPanel() {
 }
 $('a-body').addEventListener('click', e => {
   const kb = e.target.closest('.kpis>button[data-k]'); if (kb) return kpiDetail(kb.dataset.k);
-  const vb = e.target.closest('[data-vb] [data-vi]'); if (vb) { const id = vb.closest('[data-vb]').dataset.vb, i = +vb.dataset.vi; if (id === 'pm' || id === 'rm') { S.am = S.am === i + 1 ? 0 : i + 1; renderA(); } else if (id === 'sw') { const ws = S.weeks?.[i]; if (ws) openStory('w:' + ws); } return; }
-  const dk = e.target.closest('[data-donut] [data-dk]'); if (dk) { const id = dk.closest('[data-donut]').dataset.donut, k = dk.dataset.dk; if (id === 'pcat' || id === 'ccat') return detail(`${k} · ${perLabel()}`, S.D.movs.filter(m => inPer(m) && m._k.gc && m._k.cat === k), { by: 'sub', val: m => m._k.gc, sub: 'gastado' }); }
+  const vb = e.target.closest('[data-vb] [data-vi]'); if (vb) { const id = vb.closest('[data-vb]').dataset.vb, i = +vb.dataset.vi; if (id === 'pm' || id === 'rm') { S.am = S.am === i + 1 ? 0 : i + 1; renderA(); } else if (id === 'su') { const L = S.D.movs.filter(m => m._k.y === S.ay && +m.f.slice(5, 7) === i + 1 && m._k.sub === 'Sueldo / pagos PPA' && m._k.ic); if (L.length) detail(`Sueldos · ${cap(MESL[i])} ${S.ay}`, L, { by: m => `${supEmp(m)} · ${supCon(m)}`, val: m => m._k.ic, sub: 'cobrado', row: supRow }); } else if (id === 'sw') { const ws = S.weeks?.[i]; if (ws) openStory('w:' + ws); } return; }
+  const dk = e.target.closest('[data-donut] [data-dk]'); if (dk) { const id = dk.closest('[data-donut]').dataset.donut, k = dk.dataset.dk; if (id === 'emp' || id === 'con') { const L = S.D.movs.filter(m => m._k.y === S.ay && m._k.sub === 'Sueldo / pagos PPA' && m._k.ic && (id === 'emp' ? supEmp(m) : supCon(m)) === k); return detail(`${k} · ${S.ay}`, L, { by: id === 'emp' ? supCon : supEmp, val: m => m._k.ic, sub: 'cobrado', row: supRow }); }
+  if (id === 'pcat' || id === 'ccat') return detail(`${k} · ${perLabel()}`, S.D.movs.filter(m => inPer(m) && m._k.gc && m._k.cat === k), { by: 'sub', val: m => m._k.gc, sub: 'gastado' }); }
   const cb = e.target.closest('.catb'); if (cb) { const sx = cb.nextElementSibling; sx.hidden = !sx.hidden; cb.setAttribute('aria-expanded', !sx.hidden); return; }
   const pe = e.target.closest('[data-pedit]'); if (pe) return editPres(pe.dataset.pedit, pe.dataset.ym);
   const sbb = e.target.closest('[data-sob]'); if (sbb) return sobreSheet(sbb.dataset.sob, sbb.dataset.ym);
@@ -715,15 +747,31 @@ function aTar() {
   return T.map(t => { const x = SEP.find(z => z.t.c === t.c); return (x ? `<div class="card" style="margin-top:10px;background:${x.sep > 0.5 ? '#fef3c7' : 'var(--cd)'}"><b>🐷 ${esc(x.res)}</b><p class="sm" style="margin:4px 0 0">Debes <b class="num">${esc(fmt(x.deuda))}</b> en tu ${esc(t.n)} · separaste <b class="num">${esc(fmt(x.tiene))}</b> → ${x.sep > 0.5 ? `<b class="neg">falta separar ${esc(fmt(x.sep))}</b>` : '✅ ya tienes todo separado'}</p></div>` : '') + `<div class="card" style="margin-top:10px"><div class="row sp"><h3>💳 ${esc(t.n)}</h3><span class="xs sl">línea ${esc(fmt0(t.linea))}</span></div><p class="xs sl" style="margin:4px 0 10px">${esc(t.est)} · cierra el día ${t.cierre}, pagas hasta el día ${t.pago} del mes siguiente.</p>
   <div class="kpis"><div class="${t.falta > 0.5 ? 'hl' : ''}">Te falta pagar<b class="num">${esc(fmt(t.falta))}</b><small>${t.falta > 0.5 ? `antes del ${esc(dlong(t.limite))}` : '✔ Nada pendiente'}</small></div><div>Ciclo abierto<b class="num">${esc(fmt(t.ciclo))}</b><small>cierra el ${esc(dshort(t.proxCierre))}</small></div><div>Deuda total hoy<b class="num">${esc(fmt(t.deuda))}</b><small>uso de línea ${pct(t.uso)} · ideal 10%–30%</small></div></div></div>`; }).join('');
 }
+/* SUELDOS: concepto de cada pago (sale del Detalle que escribes: «grati», «liquidación», «utilidades», «quincena»…) */
+function supEmp(m) { const emp = C().empresas || [], t = ((m.det || '') + ' ' + m.d).toUpperCase(); return emp.find(x => t.includes(String(x).toUpperCase())) || 'Sin empresa'; }
+function supCon(m) {
+  const t = ((m.det || '') + ' ' + m.d).toUpperCase(), d = +m.f.slice(8, 10);
+  if (/LIQUID/.test(t)) return '🧾 Liquidación'; if (/UTILIDAD/.test(t)) return '💰 Utilidades'; if (/GRATI/.test(t)) return '🎁 Gratificación';
+  if (/\bCTS\b/.test(t)) return '🏦 CTS'; if (/VACAC/.test(t)) return '🏖️ Vacaciones'; if (/BONO|BONIF/.test(t)) return '✨ Bono';
+  if (/QUINCENA|ADELANTO|\bQ1\b/.test(t) || d <= 20) return '🌓 Quincena'; return '🌕 Fin de mes';
+}
+function supRow(m) { const c = supCon(m); return `<button type="button" class="mv" data-id="${esc(m.id)}">${ico(m._k.sub, m._k.cat)}<span><b>${esc(supEmp(m))}</b><span class="s"><span class="tag" style="--tc:var(--g)">${esc(c)}</span> ${esc(dshort(m.f))} · ${esc(m.c)}${m.det ? ' · ' + esc(m.det) : ''}</span></span><span class="a num pos">+${esc(fmt(m._k.ic).replace(/^S\/ /, ''))}</span></button>`; }
 function aSue() {
-  const y = S.ay, emp = C().empresas || []; $('a-tit').textContent = `Tus sueldos · ${y}`;
-  const L = S.D.movs.filter(m => m._k.y === y && m._k.sub === 'Sueldo / pagos PPA' && m._k.ic);
+  const y = S.ay; $('a-tit').textContent = `Tus sueldos · ${y}`;
+  const L = S.D.movs.filter(m => m._k.y === y && m._k.sub === 'Sueldo / pagos PPA' && m._k.ic).sort((a, b) => a.f < b.f ? 1 : -1);
   if (!L.length) return '<p class="sl">No hay sueldos en este año.</p>';
-  const by = Array(12).fill(0), E2 = {}; for (const m of L) { by[+m.f.slice(5, 7) - 1] += m._k.ic; const t = ((m.det || '') + ' ' + m.d).toUpperCase(); const e = emp.find(x => t.includes(String(x).toUpperCase())) || 'Sin empresa'; E2[e] = (E2[e] || 0) + m._k.ic; }
+  const by = Array(12).fill(0), E2 = {}, K2 = {}; for (const m of L) { by[+m.f.slice(5, 7) - 1] += m._k.ic; const e = supEmp(m), k = supCon(m); E2[e] = (E2[e] || 0) + m._k.ic; K2[k] = (K2[k] || 0) + m._k.ic; }
   const tot = by.reduce((s, x) => s + x, 0), meses = by.filter(x => x).length, best = by.indexOf(Math.max(...by)), lastM = L[0];
-  return `<div class="kpis"><div class="hl">Total del año<b class="num">${esc(fmt0(tot))}</b></div><div>Promedio por mes<b class="num">${esc(fmt0(tot / meses))}</b><small>en ${meses} meses con pago</small></div><div>Mejor mes<b>${MES[best]}</b><small>${esc(fmt0(by[best]))}</small></div><div>Último sueldo<b class="num">${esc(fmt0(lastM._k.ic))}</b><small>${esc(dshort(lastM.f))}</small></div></div>
-  <div class="card" style="margin-top:14px"><h3>Cada mes</h3>${vbars(by.map((v, i) => ({ l: MES[i], v: [v], c: ['var(--g)'] })), { id: 'su' })}</div>
-  <div class="card" style="margin-top:14px"><h3 style="margin-bottom:8px">Por empresa</h3>${donut(Object.entries(E2).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k, v })), { center: fmt0(tot), sub: 'sueldo', id: 'emp' })}</div>`;
+  const F = (S.supF ??= { e: '', c: '' }); if (F.e && !E2[F.e]) F.e = ''; if (F.c && !K2[F.c]) F.c = '';
+  const LF = L.filter(m => (!F.e || supEmp(m) === F.e) && (!F.c || supCon(m) === F.c)), totF = LF.reduce((s, m) => s + m._k.ic, 0);
+  const chips = (A, cur, at) => `<div class="chips" style="margin:6px 0">${['', ...A].map(k => `<button type="button" class="chip${cur === k ? ' ok' : ''}" ${at}="${esc(k)}" aria-pressed="${cur === k}" style="border:0;font:inherit;font-size:13px;font-weight:700">${k ? esc(k) : 'Todas'}</button>`).join('')}</div>`;
+  const M = {}; for (const m of LF) (M[m.f.slice(0, 7)] ??= []).push(m);
+  return `<div class="kpis"><div class="hl">Total del año<b class="num">${esc(fmt0(tot))}</b></div><div>Promedio por mes<b class="num">${esc(fmt0(tot / meses))}</b><small>en ${meses} meses con pago</small></div><div>Mejor mes<b>${MES[best]}</b><small>${esc(fmt0(by[best]))}</small></div><div>Último pago<b class="num">${esc(fmt0(lastM._k.ic))}</b><small>${esc(dshort(lastM.f))} · ${esc(supCon(lastM))}</small></div></div>
+  <div class="card" style="margin-top:14px"><h3>Cada mes</h3><p class="xs sl" style="margin:2px 0 6px">Toca una barra para ver qué te pagaron ese mes.</p>${vbars(by.map((v, i) => ({ l: MES[i], v: [v], c: ['var(--g)'] })), { id: 'su' })}</div>
+  <div class="card" style="margin-top:14px"><h3 style="margin-bottom:4px">Por empresa</h3><p class="xs sl" style="margin:0 0 6px">Toca una empresa para ver cada pago y su concepto.</p>${donut(Object.entries(E2).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k, v })), { center: fmt0(tot), sub: 'sueldo', id: 'emp' })}</div>
+  <div class="card" style="margin-top:14px"><h3 style="margin-bottom:4px">Por concepto</h3><p class="xs sl" style="margin:0 0 6px">Toca un concepto para ver sus pagos.</p>${donut(Object.entries(K2).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ k, v })), { center: fmt0(tot), sub: 'sueldo', id: 'con' })}</div>
+  <div class="card" style="margin-top:14px"><h3>Cada pago</h3><p class="xs sl" style="margin:6px 0 0">🔎 Filtra por empresa</p>${chips(Object.keys(E2).sort(), F.e, 'data-supe')}<p class="xs sl" style="margin:4px 0 0">y por concepto</p>${chips(Object.keys(K2).sort(), F.c, 'data-supc')}<div class="row sp" style="margin-top:8px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--g) 14%,transparent)"><b class="sm">${F.e || F.c ? esc([F.e, F.c].filter(Boolean).join(' · ')) : 'Todo ' + y} · ${LF.length} pagos</b><b class="num">${esc(fmt(totF))}</b></div>${Object.entries(M).map(([ym, A]) => `<div class="row sp" style="margin:12px 0 2px"><b class="sm">${esc(cap(MESL[+ym.slice(5) - 1]))}</b><b class="num sm">${esc(fmt(A.reduce((s, m) => s + m._k.ic, 0)))}</b></div>${A.map(supRow).join('')}`).join('')}
+  <p class="xs sl" style="margin:10px 0 0">💡 El concepto sale de lo que escribes en <b>Detalle</b>: «grati», «liquidación», «utilidades», «CTS», «bono», «vacaciones» o «quincena». Si no dice nada, los pagos hasta el día 20 cuentan como quincena y los demás como fin de mes. Toca un pago para corregirlo.</p></div>`;
 }
 function meDeben() {
   const P = new Map((C().personas || []).map(p => [p.n.toLowerCase(), { n: p.n, sd: +p.sd || 0, pag: 0, dev: 0, last: '', movs: [] }]));
@@ -930,7 +978,7 @@ const TASA_N = { pibank: 'Pibank', puente: 'Alfin', plazo: 'Plazo fijo', conc: '
 // cambios de tasa programados: [{k, f:'aaaa-mm-dd', v}] — p. ej. BanBif baja de 4% a 0.50% al cumplir un año
 const tasasProg = () => C().tasasProg ?? [{ k: 'conc', f: '2027-11-11', v: 0.005, n: 'BanBif: termina la tasa promocional de 1 año' }];
 function rateFn(T, prog) { const L = (prog || []).slice().sort((a, b) => a.f < b.f ? -1 : 1); return (k, f) => { let v = T[k]; for (const x of L) if (x.k === k && x.f <= f) v = x.v; return v; }; }
-const plazoInfo = y => { const pf = C().plazoFijo; return pf === null ? null : { f: pf?.f || `${y}-07-15` }; };
+const plazoInfo = y => { const pf = C().plazoFijo; return pf === null ? null : { f: pf?.f && pf.f.startsWith(String(y)) ? pf.f : `${y}-07-15` }; };
 function runDaily(y, fromI, start, T, prog = tasasProg()) {
   const ev = {}; for (const b of BUCKETS) ev[b.k] = new Map();
   for (const c of C().plan?.cal || []) { if (+c.f.slice(0, 4) !== y || +c.f.slice(5, 7) < fromI) continue; for (const b of BUCKETS) { const v = +c[b.k] || 0; if (v) ev[b.k].set(c.f, (ev[b.k].get(c.f) || 0) + v); } }
@@ -1141,7 +1189,7 @@ document.addEventListener('click', e => { const s = e.target.closest('#v-hoy [da
 /* ---------- MÁS ---------- */
 function renderMas() {
   const c = C(), lb = S.D.meta?.lastBackup;
-  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v7.4 · 22 dic 2026</span></div><div class="menu">
+  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v7.5 · 22 dic 2026</span></div><div class="menu">
   <div class="card"><h3>☁ Respaldo</h3><p class="sm sl" style="margin:0">${lb ? 'Último: ' + esc(new Date(lb).toLocaleString('es-PE')) : 'Aún no respaldas.'} Se guarda un archivo cifrado con tu PIN. En el menú elige la app <b>OneDrive</b> → E.C.</p><button class="pri" id="x-bk">Respaldar ahora</button><button id="x-rs">Restaurar desde un respaldo</button><button class="ghost" id="x-patch">Cargar un complemento</button></div>
   <div class="card"><h3>📊 Excel</h3><p class="sm sl" style="margin:0">Descarga un Excel con el formato de tu Finanzas_Personales: Panel, Movimientos (mismas columnas), Gastos del mes, Resumen por año, Categorías, Comercios, Cuentas, Me deben, Diario, Presupuesto, Reglas y Config, con sus colores.</p><button class="pri" id="x-xl">Descargar Excel</button><button id="x-paste">Pegar filas desde Excel o del banco</button></div>
   <div class="card"><h3>🎉 Año nuevo</h3><p class="sm sl" style="margin:0">Cada diciembre: arma tu plan, presupuesto, Mi y Aprendizaje del año siguiente. Tu historia no se toca.</p>${(C().plan?.anio || 0) > yearNow() || ((C().plan?.anio || 0) === yearNow() && new Date().getMonth() < 11) ? `<button class="pri" disabled>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button><p class="xs sl" style="margin:0">Se activa el 1 de diciembre de ${C().plan?.anio || yearNow()}.</p>` : `<button class="pri" data-newyear>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button>`}</div>
@@ -1288,7 +1336,7 @@ async function exportFP() {
   // Agenda, tarjetas, sueldos
   { const ws = sheet('Agenda', '📌 Agenda · qué hacer y cuándo', up, [12, 44, 50, 14, 10]); head(ws, 4, ['Fecha', 'Qué hacer', 'Dónde / cómo', 'Monto (S/)', '¿Hecho?']); let r = 4; for (const x of (C().agenda || []).slice().sort((a, b) => a.f < b.f ? -1 : 1)) put(ws, ++r, [D(x.f), x.q, x.d, x.m || null, x.ok ? '✔' : null], [DT]); }
   { const ws = sheet('Tarjetas', '💳 Mis tarjetas', up, [20, 14, 16, 16, 16, 14, 14]); head(ws, 4, ['Tarjeta', 'Línea', 'Te falta pagar', 'Pagar antes del', 'Ciclo abierto', 'Deuda total', 'Uso de línea']); let r = 4; for (const t of tarjetasInfo()) put(ws, ++r, [t.n, t.linea, t.falta, D(t.limite), t.ciclo, t.deuda, t.uso], [null, NUM, NUM, DT, NUM, NUM, '0%']); }
-  { const ws = sheet('Sueldos', `💼 Mis sueldos · ${y}`, up, [14, 16, 30, 40]); head(ws, 4, ['Fecha', 'Monto (S/)', 'Cuenta', 'Detalle']); let r = 4; for (const m of asc) if (m._k.y === y && m._k.sub === 'Sueldo / pagos PPA' && m._k.ic) put(ws, ++r, [D(m.f), m._k.ic, m.c, m.det || m.d], [DT]); }
+  { const ws = sheet('Sueldos', `💼 Mis sueldos · ${y}`, up, [14, 16, 30, 40, 22, 20]); head(ws, 4, ['Fecha', 'Monto (S/)', 'Cuenta', 'Detalle', 'Empresa', 'Concepto']); let r = 4; for (const m of asc) if (m._k.y === y && m._k.sub === 'Sueldo / pagos PPA' && m._k.ic) put(ws, ++r, [D(m.f), m._k.ic, m.c, m.det || m.d, supEmp(m), supCon(m).replace(/^\S+\s/, '')], [DT]); }
   const buf = await wb.xlsx.writeBuffer();
   await shareFile(new File([buf], `Finanzas_Personales_Dodo_${today()}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'Excel listo ✓');
 }
