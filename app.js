@@ -413,23 +413,33 @@ async function decBin(o) { return new Uint8Array(await crypto.subtle.decrypt({ n
 async function phUrl(id, big) { const k = (big ? 'ph:' : 'th:') + id; if (phURL.has(k)) return phURL.get(k); const o = await kvGet(k); if (!o) return ''; const u = URL.createObjectURL(new Blob([await decBin(o)], { type: 'image/jpeg' })); phURL.set(k, u); return u; }
 function phClear() { for (const u of phURL.values()) URL.revokeObjectURL(u); phURL.clear(); dkCache = dkFor = null; }
 async function hydratePh(root) { for (const im of (root || document).querySelectorAll('img[data-ph]:not([src])')) { let u = ''; try { u = await phUrl(im.dataset.ph, im.hasAttribute('data-big')); } catch { } if (u) im.src = u; else { im.src = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='; im.classList.add('miss'); im.title = 'Falta esta foto: carga tu respaldo de fotos'; } } }
-function exifDate(v) {
+function tiffDate(v, t) {
   try {
-    if (v.getUint16(0) !== 0xFFD8) return null; let o = 2;
-    while (o + 10 < v.byteLength) {
-      const m = v.getUint16(o), len = v.getUint16(o + 2);
-      if (m === 0xFFE1 && v.getUint32(o + 4) === 0x45786966) {
-        const t = o + 10, le = v.getUint16(t) === 0x4949, g16 = p => v.getUint16(t + p, le), g32 = p => v.getUint32(t + p, le);
-        const tag = (p, want) => { const n = g16(p); for (let i = 0; i < n; i++) { const e = p + 2 + i * 12; if (g16(e) === want) return e; } return 0; };
-        const i0 = g32(4); let s = 0; const e = tag(i0, 0x8769); if (e) { const ex = g32(e + 8); s = tag(ex, 0x9003) || tag(ex, 0x9004); } if (!s) s = tag(i0, 0x0132); if (!s) return null;
-        const off = g32(s + 8); let str = ''; for (let i = 0; i < 10; i++) str += String.fromCharCode(v.getUint8(t + off + i));
-        const r = /^(\d{4}):(\d{2}):(\d{2})/.exec(str); return r && r[1] > '2000' ? `${r[1]}-${r[2]}-${r[3]}` : null;
-      }
-      if ((m & 0xFF00) !== 0xFF00) break; o += 2 + len;
-    }
-  } catch { } return null;
+    const le = v.getUint16(t) === 0x4949, g16 = p => v.getUint16(t + p, le), g32 = p => v.getUint32(t + p, le);
+    const tag = (p, want) => { const n = g16(p); if (n > 500) return 0; for (let i = 0; i < n; i++) { const e = p + 2 + i * 12; if (g16(e) === want) return e; } return 0; };
+    const i0 = g32(4); let s = 0; const e = tag(i0, 0x8769); if (e) { const ex = g32(e + 8); s = tag(ex, 0x9003) || tag(ex, 0x9004); } if (!s) s = tag(i0, 0x0132); if (!s) return null;
+    const off = g32(s + 8); let str = ''; for (let i = 0; i < 10; i++) str += String.fromCharCode(v.getUint8(t + off + i));
+    const r = /^(\d{4}):(\d{2}):(\d{2})/.exec(str); return r && r[1] > '2000' ? `${r[1]}-${r[2]}-${r[3]}` : null;
+  } catch { return null; }
 }
-async function fileDate(f) { try { const d = exifDate(new DataView(await f.slice(0, 262144).arrayBuffer())); if (d) return d; } catch { } return null; }
+/* busca el bloque EXIF («Exif\0\0» + cabecera TIFF) en JPEG, HEIC, PNG o WebP */
+function exifIn(buf) {
+  const u = new Uint8Array(buf), v = new DataView(buf);
+  for (let i = 0; i + 10 < u.length; i++) {
+    if (u[i] === 0x45 && u[i + 1] === 0x78 && u[i + 2] === 0x69 && u[i + 3] === 0x66 && u[i + 4] === 0 && u[i + 5] === 0) {
+      const t = i + 6; if ((u[t] === 0x49 && u[t + 1] === 0x49 && u[t + 2] === 0x2A) || (u[t] === 0x4D && u[t + 1] === 0x4D && u[t + 3] === 0x2A)) { const d = tiffDate(v, t); if (d) return d; }
+    }
+  }
+  return null;
+}
+function nameDate(n) {
+  const m = /(20\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?!\d)/.exec(n || '');
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
+}
+async function fileDate(f) {
+  try { let d = exifIn(await f.slice(0, 524288).arrayBuffer()); if (!d && f.size > 524288) d = exifIn(await f.slice(Math.max(524288, f.size - 262144)).arrayBuffer()); if (d) return d; } catch { }
+  return nameDate(f.name);
+}
 async function toBitmap(blob) { try { return await createImageBitmap(blob); } catch { return await new Promise((ok, ko) => { const u = URL.createObjectURL(blob), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => { URL.revokeObjectURL(u); ko(new Error('imagen')); }; im.src = u; }); } }
 async function shrinkBmp(bmp, max, q) { const W = bmp.naturalWidth || bmp.width, H = bmp.naturalHeight || bmp.height, r = Math.min(1, max / Math.max(W, H)), w = Math.round(W * r), h = Math.round(H * r), c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(bmp, 0, 0, w, h); const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', q)); return { b, w, h }; }
 async function addFotos(files, day) {
@@ -1372,7 +1382,7 @@ document.addEventListener('click', e => { const s = e.target.closest('#v-hoy [da
 /* ---------- MÁS ---------- */
 function renderMas() {
   const c = C(), lb = S.D.meta?.lastBackup;
-  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v8.1 · 25 dic 2026</span></div><div class="menu">
+  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v8.2 · 25 dic 2026</span></div><div class="menu">
   <div class="card"><h3>☁ Respaldo</h3><p class="sm sl" style="margin:0">${lb ? 'Último: ' + esc(new Date(lb).toLocaleString('es-PE')) : 'Aún no respaldas.'} Se guarda un archivo cifrado con tu PIN. En el menú elige la app <b>OneDrive</b> → E.C.</p><button class="pri" id="x-bk">Respaldar ahora</button><button id="x-rs">Restaurar desde un respaldo</button><button class="ghost" id="x-patch">Cargar un complemento</button></div>
   <div class="card"><h3>📊 Excel</h3><p class="sm sl" style="margin:0">Descarga un Excel con el formato de tu Finanzas_Personales: Panel, Movimientos (mismas columnas), Gastos del mes, Resumen por año, Categorías, Comercios, Cuentas, Me deben, Diario, Presupuesto, Reglas y Config, con sus colores.</p><button class="pri" id="x-xl">Descargar Excel</button><button id="x-paste">Pegar filas desde Excel o del banco</button></div>
   <div class="card"><h3>🎉 Año nuevo</h3><p class="sm sl" style="margin:0">Cada diciembre: arma tu plan, presupuesto, Mi y Aprendizaje del año siguiente. Tu historia no se toca.</p>${(C().plan?.anio || 0) > yearNow() || ((C().plan?.anio || 0) === yearNow() && new Date().getMonth() < 11) ? `<button class="pri" disabled>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button><p class="xs sl" style="margin:0">Se activa el 1 de diciembre de ${C().plan?.anio || yearNow()}.</p>` : `<button class="pri" data-newyear>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button>`}</div>
