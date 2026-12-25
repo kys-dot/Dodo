@@ -276,6 +276,7 @@ function renderHoy(nav) {
   const al = [];
   const lastWs = addDays(monday(today()), -7), dom = new Date().getDate();
   al.push(`<button class="storycard" data-story="w:${lastWs}"><span style="font-size:28px">📆</span><span>Tu resumen de la semana<br><b>${esc(dshort(lastWs))} – ${esc(dshort(addDays(lastWs, 6)))}</b></span><span>▶</span></button>`);
+  if (dom <= 7) { const pm = new Date(); pm.setDate(1); pm.setMonth(pm.getMonth() - 1); const pk = ymd(pm).slice(0, 7); if (Object.keys(FX()).some(d => d.startsWith(pk) && FX()[d].ph?.length)) al.push(`<button class="storycard" data-story="f:${pk}"><span style="font-size:28px">✨</span><span>Tu Wrapped de fotos de <b>${esc(MESL[pm.getMonth()])}</b></span><span>▶</span></button>`); }
   if (dom <= 7) { const pm = new Date(); pm.setMonth(pm.getMonth() - 1); al.push(`<button class="storycard" data-story="m:${ymd(pm).slice(0, 7)}"><span style="font-size:28px">🎬</span><span>Así te fue en <b>${esc(MESL[pm.getMonth()])}</b></span><span>▶</span></button>`); }
   if (!diaryFor(lastWs)) al.push(`<div class="card grid" style="gap:8px"><b>¿Cómo te sentiste la semana pasada?</b><div class="moodrow">${MOODS.map(m => `<button type="button" data-mood="${esc(m)}" data-ws="${lastWs}">${esc(m)}</button>`).join('')}</div></div>`);
   if (new Date().getMonth() === 11 && (C().plan?.anio || 0) <= yearNow()) al.unshift(`<button class="storycard" data-newyear><span style="font-size:28px">🎉</span><span>Arma tu <b>${yearNow() + 1}</b>: plan, presupuesto y Mi ${yearNow() + 1}</span><span>▶</span></button>`);
@@ -507,10 +508,13 @@ function fotosView() {
   return `<div class="row sp" style="margin-bottom:8px"><button type="button" class="ghost" data-fxm="${prev}" aria-label="Mes anterior">◀</button><h2 style="margin:0">📸 ${cap(MESL[m - 1])} ${y}</h2><button type="button" class="ghost" data-fxm="${next}" aria-label="Mes siguiente">▶</button></div>
   <div class="kpis"><div class="hl">Días con fotos<b>${conF.length} de ${Math.max(hasta, conF.length) || dim}</b></div><div>Fotos del mes<b>${nF}</b><small>${falta > 0 ? `☁ ${falta} sin respaldar` : nF ? '☁ respaldadas ✓' : ''}</small></div></div>
   ${hace ? `<button type="button" class="card fx-hace" data-fxd="${hy}" style="margin-top:12px;width:100%;text-align:left"><b>✨ Hace un año, hoy</b>${collageHTML(FX()[hy].ph)}</button>` : ''}
-  <div class="fx-cal" style="margin-top:12px">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(w => `<span class="fx-w">${w}</span>`).join('')}${'<span></span>'.repeat(lead)}${dias.map(d => { const x = FX()[d], p = x?.ph?.[0]; return `<button type="button" class="fx-day${d === t0 ? ' hoy' : ''}${d > t0 ? ' fut' : ''}" data-fxd="${d}" aria-label="${esc(dlong(d))}${x?.ph?.length ? ', ' + x.ph.length + ' fotos' : ''}">${p ? `<img data-ph="${esc(p.id)}" alt="">` : ''}<span>${+d.slice(8)}</span>${x?.ph?.length > 1 ? `<i>${x.ph.length}</i>` : ''}</button>`; }).join('')}</div>
+  <div class="seg" style="margin-top:12px"><button type="button" data-fxv="cal" aria-pressed="${(S.fxv || 'cal') === 'cal'}">📅 Calendario</button><button type="button" data-fxv="dia" aria-pressed="${S.fxv === 'dia'}">📖 Diario</button></div>
+  ${conF.length ? `<button class="storycard" data-story="f:${ym}" style="margin-top:10px"><span style="font-size:28px">✨</span><span>Wrapped de <b>${esc(MESL[m - 1])}</b></span><span>▶</span></button>` : ''}
+  ${S.fxv === 'dia' ? fxDiario(ym) : `<div class="fx-cal" style="margin-top:12px">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(w => `<span class="fx-w">${w}</span>`).join('')}${'<span></span>'.repeat(lead)}${dias.map(d => { const x = FX()[d], p = x?.ph?.[0]; return `<button type="button" class="fx-day${d === t0 ? ' hoy' : ''}${d > t0 ? ' fut' : ''}" data-fxd="${d}" aria-label="${esc(dlong(d))}${x?.ph?.length ? ', ' + x.ph.length + ' fotos' : ''}">${p ? `<img data-ph="${esc(p.id)}" alt="">` : ''}<span>${+d.slice(8)}</span>${x?.an ? `<em>${esc(moodE(x.an))}</em>` : ''}${x?.ph?.length > 1 ? `<i>${x.ph.length}</i>` : ''}</button>`; }).join('')}</div>`}
   <div class="grid" style="gap:8px;margin-top:14px">
     <button class="pri" type="button" data-fxd="${t0}">＋ Fotos de hoy</button>
     <label class="btn" for="fx-bulk">📥 Agregar varias fotos (cada una a su día)</label><input type="file" accept="image/*" multiple id="fx-bulk" hidden>
+    ${Object.keys(FX()).some(d => d.startsWith(String(y)) && FX()[d].ph?.length) ? `<button type="button" data-story="f:${y}">✨ Wrapped de todo ${y}</button>` : ''}
     <button type="button" data-fxpdf="${ym}">🖨️ PDF para imprimir · ${cap(MESL[m - 1])}</button>
     <button type="button" data-fxbk="${ym}">☁ Respaldar fotos de ${MESL[m - 1]}</button>
     <details class="card"><summary style="cursor:pointer;font-weight:700">⚙️ Tamaño, prueba y respaldos</summary><div class="grid" style="gap:8px;margin-top:8px">
@@ -570,6 +574,9 @@ async function restoreFotos(file) {
 function fotosClick(e) {
   const t = e.target;
   const fm = t.closest('[data-fxm]'); if (fm) { S.fxm = fm.dataset.fxm; renderMetas(); return true; }
+  const fv = t.closest('[data-fxv]'); if (fv) { S.fxv = fv.dataset.fxv; renderMetas(); return true; }
+  const fo = t.closest('[data-fxmood]'); if (fo) { S.fxmood = fo.dataset.fxmood; const y0 = scrollY; renderMetas(); scrollTo(0, y0); return true; }
+  const ws = t.closest('[data-story]'); if (ws) { openStory(ws.dataset.story); return true; }
   const fd = t.closest('[data-fxd]'); if (fd) { fotoDia(fd.dataset.fxd, renderMetas); return true; }
   const fp = t.closest('[data-fxpdf]'); if (fp) { fotosPDFmes(fp.dataset.fxpdf); return true; }
   if (t.id === 'fx-tsave') { const w = num($('fx-tw').value), h = num($('fx-th').value); if (!(w >= 4 && w <= 19 && h >= 4 && h <= 27)) { toast('Revisa las medidas (en cm)'); return true; } C().fotoTam = { w, h }; save(); renderMetas(); toast('Tamaño guardado'); return true; }
@@ -585,6 +592,42 @@ function fotoHoyCard() {
   const t0 = today(), x = FX()[t0], hy = `${+t0.slice(0, 4) - 1}-${t0.slice(5)}`, h = FX()[hy];
   const ph = x?.ph || [];
   return `<div class="card" style="margin-top:12px"><div class="row sp"><h3 style="margin:0">📸 Tu día</h3><button type="button" class="ghost" data-fxhoy="${t0}" style="min-height:36px;padding:2px 12px">${ph.length ? 'Editar' : '＋ Fotos'}</button></div>${ph.length ? `<div class="fx-strip" data-fxhoy="${t0}">${ph.map(p => `<img data-ph="${esc(p.id)}" alt="">`).join('')}</div>${x.f ? `<p class="sm" style="margin:6px 0 0">«${esc(x.f)}»</p>` : ''}` : '<p class="sm sl" style="margin:4px 0 0">Elige de 3 a 6 fotos de hoy para tu Photo x Day.</p>'}${h?.ph?.length ? `<button type="button" class="ghost" data-fxhoy="${hy}" style="margin-top:8px;width:100%">✨ Ver hace un año, hoy</button>` : ''}</div>`;
+}
+/* ---------- ✨ WRAPPED de Mi día (mes 'f:AAAA-MM' o año 'f:AAAA') y 📖 Diario ---------- */
+const MOODCOL = { '🥳': '#ffd84a', '😊': '#4cc38a', '😐': '#9aa4b2', '😴': '#7f9cf5', '😟': '#f6ad55', '😤': '#f56565', '😢': '#5a67d8' };
+const moodE = a => (a || '').split(' ')[0];
+function fxDias(pre) { return Object.entries(FX()).filter(([d, x]) => d.startsWith(pre) && (x.ph?.length || x.f || x.an || x.lu)).sort((a, b) => a[0] < b[0] ? -1 : 1); }
+function gastoDia() { const g = {}; for (const m of S.D.movs) if (m._k.gc) g[m.f] = (g[m.f] || 0) + m._k.gc; return g; }
+function fxRacha(dias) { let best = 0, cur = 0, prev = null; for (const d of dias) { cur = prev && addDays(prev, 1) === d ? cur + 1 : 1; best = Math.max(best, cur); prev = d; } return best; }
+function fotoSlides(key) {
+  const año = key.length === 4, D = fxDias(key), conF = D.filter(([, x]) => x.ph?.length), nF = conF.reduce((s, [, x]) => s + x.ph.length, 0);
+  const tit = año ? `Tu ${key}` : `Tu ${MESL[+key.slice(5) - 1]}`;
+  if (!D.length) return [`<h2>${esc(cap(tit))} en fotos</h2><p>Todavía no hay días guardados aquí. 📸</p>`];
+  const mood = {}; for (const [, x] of D) if (x.an) mood[x.an] = (mood[x.an] || 0) + 1;
+  const MO = Object.entries(mood).sort((a, b) => b[1] - a[1]), nMood = MO.reduce((s, [, n]) => s + n, 0), mx = MO[0]?.[1] || 1;
+  const lug = {}; for (const [, x] of D) if (x.lu) { const k = x.lu.trim(); lug[k] = (lug[k] || 0) + 1; } const LU = Object.entries(lug).sort((a, b) => b[1] - a[1]).slice(0, 4);
+  const FR = D.filter(([, x]) => x.f); const feliz = D.filter(([, x]) => /🥳|😊/.test(x.an || '') && x.f); const pick = (feliz.length >= 3 ? feliz : FR).slice().sort((a, b) => (b[1].f.length) - (a[1].f.length)).slice(0, 3).sort((a, b) => a[0] < b[0] ? -1 : 1);
+  const portada = (D.filter(([, x]) => /🥳/.test(x.an || '') && x.ph?.length).concat(conF)).map(([, x]) => x.ph[0]).filter((p, i, A) => A.findIndex(q => q.id === p.id) === i).slice(0, 6);
+  const mos = ph => `<div class="wr-mos" style="grid-template-columns:repeat(${ph.length === 4 || ph.length === 2 ? 2 : 3},1fr)">${ph.map(p => `<img data-ph="${esc(p.id)}" alt="">`).join('')}</div>`;
+  const S2 = [];
+  S2.push(`<p class="sm">✨ Wrapped</p><h2>${esc(cap(tit))} en fotos</h2>${portada.length ? mos(portada) : ''}<div class="row" style="gap:18px"><div><div class="big" style="font-size:56px">${nF}</div><span class="sm">fotos</span></div><div><div class="big" style="font-size:56px">${conF.length}</div><span class="sm">días guardados</span></div></div>`);
+  if (MO.length) S2.push(`<h2>Así te sentiste</h2><div style="font-size:64px;line-height:1">${esc(moodE(MO[0][0]))}</div><p>Más días <b>${esc(MO[0][0].split(' ').slice(1).join(' ').toLowerCase())}</b> que ninguno: ${MO[0][1]} de ${nMood}.</p>${MO.map(([k, n]) => `<div class="row" style="gap:8px;align-items:center"><span style="width:28px;font-size:20px">${esc(moodE(k))}</span><span style="flex:1;height:12px;background:rgba(255,255,255,.15);border-radius:6px;overflow:hidden"><i style="display:block;height:100%;width:${n / mx * 100}%;background:${MOODCOL[moodE(k)] || '#ffd84a'};animation:grow 1s ease both"></i></span><b style="width:26px;text-align:right">${n}</b></div>`).join('')}`);
+  if (MO.length && !año) { const [y, m] = key.split('-').map(Number), dim = new Date(y, m, 0).getDate(), lead = (new Date(y, m - 1, 1).getDay() + 6) % 7; S2.push(`<h2>Tu mes, día por día</h2><div class="wr-cal">${'<span></span>'.repeat(lead)}${Array.from({ length: dim }, (_, i) => { const x = FX()[`${key}-${pad(i + 1)}`], e = moodE(x?.an); return `<span style="background:${e ? MOODCOL[e] : 'rgba(255,255,255,.08)'};color:${e ? '#101418' : 'rgba(255,255,255,.45)'}">${e || i + 1}</span>`; }).join('')}</div><p class="sm">Cada color es tu ánimo de ese día.</p>`); }
+  if (MO.length && año) { const ms = Array.from({ length: 12 }, (_, i) => { const L = fxDias(`${key}-${pad(i + 1)}`).filter(([, x]) => x.an), f = L.filter(([, x]) => /🥳|😊/.test(x.an)).length; return { i, n: L.length, p: L.length ? f / L.length : 0 }; }).filter(z => z.n); const best = ms.slice().sort((a, b) => b.p - a.p)[0]; if (best) S2.push(`<h2>Tu mes más feliz</h2><div class="big" style="font-size:48px">${esc(cap(MESL[best.i]))}</div><p>${Math.round(best.p * 100)}% de los días te sentiste 🥳 o 😊.</p><div class="sb">${ms.map(z => `<div><i style="height:${Math.max(4, z.p * 100)}%"></i><span class="sm" style="font-size:11px">${MES[z.i]}</span></div>`).join('')}</div>`); }
+  if (LU.length) S2.push(`<h2>Tus lugares</h2>${LU.map(([k, n], i) => `<div class="row sp" style="font-size:${i ? 18 : 26}px"><b>📍 ${esc(k)}</b><span>${n} día${n === 1 ? '' : 's'}</span></div>`).join('')}`);
+  if (pick.length) S2.push(`<h2>Lo que escribiste</h2>${pick.map(([d, x]) => `<div style="border-left:3px solid var(--y);padding-left:12px"><p style="font-size:19px;margin:0">«${esc(x.f)}»</p><span class="sm">${esc(moodE(x.an))} ${esc(dshort(d))}</span></div>`).join('')}`);
+  const g = gastoDia(), grp = {}; for (const [d, x] of D) if (x.an) { const e = moodE(x.an); (grp[e] ??= []).push(g[d] || 0); }
+  const avg = Object.entries(grp).filter(([, a]) => a.length >= 2).map(([e, a]) => [e, a.reduce((s, v) => s + v, 0) / a.length]).sort((a, b) => b[1] - a[1]);
+  if (avg.length >= 2) S2.push(`<h2>Tu ánimo y tu plata</h2><p class="sm">Lo que gastaste en promedio, según cómo te sentías:</p>${avg.map(([e, v]) => `<div class="row sp" style="font-size:20px"><span>${esc(e)}</span><b>${esc(fmt0(v))}</b></div>`).join('')}<p>${avg[0][0] === '🥳' || avg[0][0] === '😊' ? 'Los días buenos se te va más la mano 😅' : `Los días ${esc(avg[0][0])} gastas más: ojo con el gasto emocional 👀`}</p>`);
+  const r = fxRacha(conF.map(([d]) => d)); if (r >= 3) S2.push(`<h2>Tu mejor racha</h2><div class="big">${r}</div><p>días seguidos guardando tus fotos 🔥</p>`);
+  S2.push(`<h2>${año ? '¡Qué año!' : '¡Qué mes!'}</h2>${mos(conF.slice(-6).map(([, x]) => x.ph[0]))}<p>Guárdalo: ☁ respalda tus fotos y 🖨️ imprímelas para tu agenda.</p><button class="pri" data-fxdiario="${key}" style="background:var(--y);color:#101418;border:0">📖 Ver tu diario</button>`);
+  return S2;
+}
+function fxDiario(ym) {
+  const D = fxDias(ym), f = S.fxmood || '', L = D.filter(([, x]) => !f || moodE(x.an) === f);
+  const moods = [...new Set(D.map(([, x]) => moodE(x.an)).filter(Boolean))];
+  return `${moods.length > 1 ? `<div class="chips" style="margin:8px 0">${['', ...moods].map(e => `<button type="button" class="chip${f === e ? ' ok' : ''}" data-fxmood="${e}" aria-pressed="${f === e}" style="border:0;font:inherit;font-weight:700">${e || 'Todos'}</button>`).join('')}</div>` : ''}
+  ${L.length ? L.map(([d, x]) => `<button type="button" class="card fx-dia" data-fxd="${d}"><div class="row sp"><b>${esc(cap(pd(d).toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric', month: 'short' })))}</b><span>${esc(moodE(x.an))}${x.lu ? ` <span class="xs sl">📍 ${esc(x.lu)}</span>` : ''}</span></div>${x.ph?.length ? `<div class="fx-strip">${x.ph.map(p => `<img data-ph="${esc(p.id)}" alt="">`).join('')}</div>` : ''}${x.f ? `<p style="margin:6px 0 0">«${esc(x.f)}»</p>` : ''}</button>`).join('') : '<p class="sl">No hay días con ese ánimo.</p>'}`;
 }
 function last7Card() {
   const days = Array.from({ length: 7 }, (_, i) => addDays(today(), i - 6)), v = days.map(() => 0);
@@ -1030,6 +1073,7 @@ function metasAho() {
   return h;
 }
 $('g-body').addEventListener('change', e => { fotosChange(e); });
+document.addEventListener('click', e => { const dz = e.target.closest('[data-fxdiario]'); if (dz) { const k = dz.dataset.fxdiario; S.fxv = 'dia'; S.fxm = k.length === 4 ? (k === today().slice(0, 4) ? today().slice(0, 7) : k + '-12') : k; S.g = 'fx'; clearTimeout(stT); $('story').style.display = 'none'; document.body.style.overflow = ''; if (location.hash === '#metas') renderMetas(); else location.hash = 'metas'; return; } });
 document.addEventListener('click', e => { const h = e.target.closest('[data-fxhoy]'); if (h) return fotoDia(h.dataset.fxhoy); const b = e.target.closest('[data-fxbk]'); if (b) backupFotos(b.dataset.fxbk); });
 $('g-body').addEventListener('click', e => {
   const M = C().metas; const t = e.target;
@@ -1354,12 +1398,12 @@ function monthSlides(ym) {
     `<h2>¿A dónde va lo que sobró?</h2>${M.slice(0, 4).map(g => { const s = metaSaldo(g), q = g.obj ? s / g.obj : 0; return `<div class="row" style="gap:10px;align-items:center"><span style="font-size:24px">${esc(g.e || '🎯')}</span><span style="flex:1"><b>${esc(g.n)}</b><br><span class="sm">${esc(fmt0(s))}${g.obj ? ' de ' + esc(fmt0(g.obj)) : ''}</span></span><b>${g.obj ? pct(q) : ''}</b></div>`; }).join('')}<button class="pri" data-go="metas" style="background:var(--y);color:#101418;border:0;margin-top:10px">Apartar en mis metas</button>`
   ];
 }
-function openStory(key) { const [t, v] = key.split(':'); SL = t === 'w' ? weekSlides(v) : monthSlides(v); si = 0; $('story').style.display = 'flex'; document.body.style.overflow = 'hidden'; drawStory(); }
+function openStory(key) { const [t, v] = key.split(':'); SL = t === 'f' ? fotoSlides(v) : t === 'w' ? weekSlides(v) : monthSlides(v); si = 0; $('story').style.display = 'flex'; document.body.style.overflow = 'hidden'; drawStory(); }
 let stRem = 7000, stStart = 0, stPaused = false, stHold = 0, stHeld = false;
 function drawStory() {
   clearTimeout(stT); const st = $('story'); stPaused = false; stRem = 7000;
   st.innerHTML = `<div class="prog">${SL.map((_, i) => `<i><b style="width:${i < si ? 100 : 0}%"></b></i>`).join('')}</div><button class="x" aria-label="Cerrar">✕</button><button class="pz" aria-label="Pausar" aria-pressed="false">⏸</button><span class="pzl" hidden>⏸ Pausado · toca ▶ para seguir</span><button class="tap" style="left:0" data-sv="-1" aria-label="Anterior"></button><button class="tap" style="right:0" data-sv="1" aria-label="Siguiente"></button><div class="slide">${SL[si]}</div>`;
-  st.querySelectorAll('[data-to]').forEach(countUp);
+  st.querySelectorAll('[data-to]').forEach(countUp); hydratePh(st);
   stRun();
 }
 function stBar() { return $('story').querySelectorAll('.prog b')[si]; }
@@ -1382,7 +1426,7 @@ document.addEventListener('click', e => { const s = e.target.closest('#v-hoy [da
 /* ---------- MÁS ---------- */
 function renderMas() {
   const c = C(), lb = S.D.meta?.lastBackup;
-  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v8.2 · 25 dic 2026</span></div><div class="menu">
+  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v8.3 · 25 dic 2026</span></div><div class="menu">
   <div class="card"><h3>☁ Respaldo</h3><p class="sm sl" style="margin:0">${lb ? 'Último: ' + esc(new Date(lb).toLocaleString('es-PE')) : 'Aún no respaldas.'} Se guarda un archivo cifrado con tu PIN. En el menú elige la app <b>OneDrive</b> → E.C.</p><button class="pri" id="x-bk">Respaldar ahora</button><button id="x-rs">Restaurar desde un respaldo</button><button class="ghost" id="x-patch">Cargar un complemento</button></div>
   <div class="card"><h3>📊 Excel</h3><p class="sm sl" style="margin:0">Descarga un Excel con el formato de tu Finanzas_Personales: Panel, Movimientos (mismas columnas), Gastos del mes, Resumen por año, Categorías, Comercios, Cuentas, Me deben, Diario, Presupuesto, Reglas y Config, con sus colores.</p><button class="pri" id="x-xl">Descargar Excel</button><button id="x-paste">Pegar filas desde Excel o del banco</button></div>
   <div class="card"><h3>🎉 Año nuevo</h3><p class="sm sl" style="margin:0">Cada diciembre: arma tu plan, presupuesto, Mi y Aprendizaje del año siguiente. Tu historia no se toca.</p>${(C().plan?.anio || 0) > yearNow() || ((C().plan?.anio || 0) === yearNow() && new Date().getMonth() < 11) ? `<button class="pri" disabled>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button><p class="xs sl" style="margin:0">Se activa el 1 de diciembre de ${C().plan?.anio || yearNow()}.</p>` : `<button class="pri" data-newyear>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button>`}</div>
