@@ -136,7 +136,7 @@ function restoreFlow(blob, merge) {
     try {
       const o = await openWithPin(blob, $('pin').value);
       if (o.data.patch) { if (!S.D) return $('pmsg').textContent = 'Primero restaura tu respaldo y luego carga el complemento (en Más).'; applyPatch(o.data); return; }
-      $('pmsg').textContent = `✓ ${o.data.movs.length.toLocaleString('es-PE')} movimientos`; setTimeout(() => newPin(o.data), 700);
+      $('pmsg').textContent = `✓ ${o.data.movs.length.toLocaleString('es-PE')} movimientos`; setTimeout(() => newPin(o.data, o.dek), 700);
     } catch { $('pmsg').textContent = 'Código incorrecto'; }
   };
 }
@@ -147,7 +147,7 @@ function applyPatch(p) {
   const ids = new Set(S.D.movs.map(m => m.id)); for (const m of p.movs || []) if (!ids.has(m.id)) { S.D.movs.push(m); n++; }
   S.D.meta = { ...S.D.meta, ...(p.meta || {}) }; changed(true); unlocked(); toast(n ? 'Complemento cargado ✓' : 'Ya tenías todo eso');
 }
-function lock() { S.D = null; S.dek = null; S.bioTried = 1; boot(); }
+function lock() { phClear(); S.D = null; S.dek = null; S.bioTried = 1; boot(); }
 $('lockbtn').onclick = lock;
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenAt = Date.now(); else if (S.D && hiddenAt && Date.now() - hiddenAt > 5 * 60e3) lock(); });
@@ -232,6 +232,7 @@ function render(nav) {
   if (!S.D) return;
   const v = S.view;
   if (v === 'hoy') renderHoy(nav); else if (v === 'movs') renderMovs(nav); else if (v === 'analisis') renderA(); else if (v === 'metas') renderMetas(); else renderMas();
+  hydratePh(document);
   const lb = S.D.meta?.lastBackup, d = lb ? Math.round((pd(today()) - pd(ymd(new Date(lb)))) / 864e5) : null;
   if (!$('hstat').textContent.startsWith('Guard')) $('hstat').textContent = d == null ? 'Sin respaldo aún' : d <= 0 ? 'Respaldo: hoy' : d === 1 ? 'Respaldo: ayer' : `Respaldo: hace ${d} días`;
 }
@@ -284,7 +285,7 @@ function renderHoy(nav) {
   if (nAl) al.push(`<a class="alert" href="#movs" data-go="movs" data-al="1">⚠ Movimientos por revisar <b>${nAl}</b></a>`);
   const lb = S.D.meta?.lastBackup, dd = lb ? Math.round((pd(today()) - pd(ymd(new Date(lb)))) / 864e5) : 99;
   if (dd >= 7) al.push(`<a class="alert" href="#mas" style="background:var(--y);color:#101418">☁ ${lb ? `Tu último respaldo fue hace ${dd} días` : 'Aún no respaldas en OneDrive'} <b>Respaldar</b></a>`);
-  { const ymN = today().slice(0, 7), ov = presCats(ymN).filter(c => c.over > 0.5); if (ov.length) al.push(`<a class="alert" href="#analisis" data-go="analisis:pres" data-ym="${ymN}">🔴 Te pasaste en: <b>${esc(ov.slice(0, 3).map(c => c.c).join(', '))}${ov.length > 3 ? ` y ${ov.length - 3} más` : ''}</b> · ver</a>`); }
+  { const ymN = today().slice(0, 7), ov = presCats(ymN).flatMap(c => c.subs).filter(x => x.g - x.lim > 0.5).sort((a, b) => (b.g - b.lim) - (a.g - a.lim)); if (ov.length) al.push(`<a class="alert" href="#analisis" data-go="analisis:pres" data-ym="${ymN}">🔴 Te pasaste en: <b>${esc(ov.slice(0, 3).map(x => x.s).join(', '))}${ov.length > 3 ? ` y ${ov.length - 3} más` : ''}</b> · ver</a>`); }
   { const SB = [...sobresAll().values()], tot = SB.reduce((t, x) => t + Math.max(0, x.saldo), 0); if (tot > 0.5) al.push(`<a class="alert" href="#analisis" data-go="analisis:pres" data-ym="${today().slice(0, 7)}">🧺 Tienes <b class="num">${esc(fmt(tot))}</b> guardados en tus sobres · ver</a>`); }
   { const dm = new Date().getDate(); if (C().plan && dm >= 5 && dm <= 12) { const SP = savingsPlan(), k = SP ? (SP.nowI === 13 ? 12 : SP.nowI - 1) : 0, f = SP?.fotos?.[k]; if (f) { const d0 = f.end - SP.presEnd; al.push(`<a class="alert" href="#analisis" data-go="analisis:plan">📸 Cerraste ${esc(MESL[k - 1])}: terminarías ${SP.y} con <b class="num">${esc(fmt0(f.end))}</b> <span class="${d0 < -0.5 ? 'neg' : 'pos'}">(${d0 >= 0 ? '+' : '−'}${esc(fmt0(Math.abs(d0)).replace('−', ''))} vs tu plan)</span></a>`); } } }
   for (const x of separar()) if (x.sep > 0.5) al.push(`<button type="button" class="alert" data-sep="${esc(x.res)}|${x.sep}" style="width:100%;text-align:left;border:0;background:#fef3c7;color:#101418;font:inherit;font-weight:600">💳 Separa <b class="num">${esc(fmt(x.sep))}</b> en ${esc(x.res)}<br><span class="xs" style="font-weight:500">Debes ${esc(fmt(x.deuda))} en tu ${esc(x.t.n)} y ahí tienes ${esc(fmt(x.tiene))} · toca para anotar el traslado</span></button>`);
@@ -293,6 +294,8 @@ function renderHoy(nav) {
   const nx = nextAgenda(); if (nx) al.push(`<a class="alert" href="#analisis" data-go="analisis:age">📌 ${esc(dshort(nx.f))}: ${esc(nx.q.slice(0, 60))}${nx.m ? ` <b class="num">${esc(fmt0(nx.m))}</b>` : ''}</a>`);
   { const y = +today().slice(0, 4), mo = +today().slice(5, 7), dm = +today().slice(8, 10); if (((mo === 5) || (mo === 6 && dm <= 15)) && !utilDe(y) && !C().utilNo?.[y]) al.push(`<div class="alert" style="background:#ecfdf5;color:#101418">💰 ¿Ya te llegaron tus utilidades ${y - 1} (OVOSUR, Manpower…)?<div class="row" style="gap:8px;margin-top:8px"><button type="button" class="pri" data-util="${y}" style="flex:1">Sí, anotarlas</button><button type="button" class="ghost" data-utilno="${y}" style="flex:1">No me tocó</button></div></div>`); }
   al.push(ingresosCard());
+  al.push(fotoHoyCard());
+  { const t0 = today(), pm = ymd(new Date(+t0.slice(0, 4), +t0.slice(5, 7) - 2, 1)).slice(0, 7), nP = Object.entries(FX()).filter(([d]) => d.startsWith(pm)).reduce((s2, [, x]) => s2 + (x.ph?.length || 0), 0); if (+t0.slice(8) <= 15 && nP > (C().fotosResp?.[pm] || 0)) al.push(`<button type="button" class="alert" data-fxbk="${pm}" style="width:100%;text-align:left">☁ Respalda tus fotos de ${MESL[+pm.slice(5) - 1]} (${nP - (C().fotosResp?.[pm] || 0)} sin respaldo) · tocar</button>`); }
   al.push(last7Card());
   $('h-alerts').innerHTML = al.join('');
   const hs = S.D.movs.filter(m => m.f === today());
@@ -398,6 +401,181 @@ function ingresosCard() {
   return `<div class="card" style="margin-top:12px"><h3 style="margin-bottom:4px">💼 Tus próximos ingresos</h3>${P.map(e => `<div class="row sp" style="padding:8px 0;border-bottom:1px solid var(--ln);gap:8px"><span><b>${esc(e.c)}</b><br><span class="xs sl">${st(e)}${e.n ? ' · ' + esc(e.n) : ''}</span></span><b class="num">${e.ok ? esc(fmt(e.ok._k.ic)) : e.v ? '≈ ' + esc(fmt0(e.v)) : '—'}</b></div>`).join('')}<p class="xs sl" style="margin:6px 0 0">Montos según tu Plan ${p0()} o tu último pago igual. <a href="#analisis" data-go="analisis:sue" style="font-weight:700;color:var(--ink);text-decoration:none">Ver todos tus sueldos →</a></p></div>`;
 }
 const p0 = () => C().plan?.anio || '';
+/* ---------- 📸 MI DÍA (Photo x Day): fotos cifradas en IndexedDB ('ph:id' grande, 'th:id' miniatura); datos del día en S.D.fotos ---------- */
+const FOTO_MAX = 6;
+const FX = () => (S.D.fotos ??= {});
+const fotoTam = () => ({ w: 11, h: 13, ...(C().fotoTam || {}) });
+const phURL = new Map();
+let dkCache = null, dkFor = null;
+async function dk() { if (dkFor !== S.dek) { dkCache = await dekKey(S.dek); dkFor = S.dek; } return dkCache; }
+async function encBin(buf) { const iv = rnd(12); const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await dk(), buf); return { iv, ct }; }
+async function decBin(o) { return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: o.iv }, await dk(), o.ct)); }
+async function phUrl(id, big) { const k = (big ? 'ph:' : 'th:') + id; if (phURL.has(k)) return phURL.get(k); const o = await kvGet(k); if (!o) return ''; const u = URL.createObjectURL(new Blob([await decBin(o)], { type: 'image/jpeg' })); phURL.set(k, u); return u; }
+function phClear() { for (const u of phURL.values()) URL.revokeObjectURL(u); phURL.clear(); dkCache = dkFor = null; }
+async function hydratePh(root) { for (const im of (root || document).querySelectorAll('img[data-ph]:not([src])')) { let u = ''; try { u = await phUrl(im.dataset.ph, im.hasAttribute('data-big')); } catch { } if (u) im.src = u; else { im.src = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='; im.classList.add('miss'); im.title = 'Falta esta foto: carga tu respaldo de fotos'; } } }
+function exifDate(v) {
+  try {
+    if (v.getUint16(0) !== 0xFFD8) return null; let o = 2;
+    while (o + 10 < v.byteLength) {
+      const m = v.getUint16(o), len = v.getUint16(o + 2);
+      if (m === 0xFFE1 && v.getUint32(o + 4) === 0x45786966) {
+        const t = o + 10, le = v.getUint16(t) === 0x4949, g16 = p => v.getUint16(t + p, le), g32 = p => v.getUint32(t + p, le);
+        const tag = (p, want) => { const n = g16(p); for (let i = 0; i < n; i++) { const e = p + 2 + i * 12; if (g16(e) === want) return e; } return 0; };
+        const i0 = g32(4); let s = 0; const e = tag(i0, 0x8769); if (e) { const ex = g32(e + 8); s = tag(ex, 0x9003) || tag(ex, 0x9004); } if (!s) s = tag(i0, 0x0132); if (!s) return null;
+        const off = g32(s + 8); let str = ''; for (let i = 0; i < 10; i++) str += String.fromCharCode(v.getUint8(t + off + i));
+        const r = /^(\d{4}):(\d{2}):(\d{2})/.exec(str); return r && r[1] > '2000' ? `${r[1]}-${r[2]}-${r[3]}` : null;
+      }
+      if ((m & 0xFF00) !== 0xFF00) break; o += 2 + len;
+    }
+  } catch { } return null;
+}
+async function fileDate(f) { try { const d = exifDate(new DataView(await f.slice(0, 262144).arrayBuffer())); if (d) return d; } catch { } return null; }
+async function toBitmap(blob) { try { return await createImageBitmap(blob); } catch { return await new Promise((ok, ko) => { const u = URL.createObjectURL(blob), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => { URL.revokeObjectURL(u); ko(new Error('imagen')); }; im.src = u; }); } }
+async function shrinkBmp(bmp, max, q) { const W = bmp.naturalWidth || bmp.width, H = bmp.naturalHeight || bmp.height, r = Math.min(1, max / Math.max(W, H)), w = Math.round(W * r), h = Math.round(H * r), c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(bmp, 0, 0, w, h); const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', q)); return { b, w, h }; }
+async function addFotos(files, day) {
+  navigator.storage?.persist?.().catch(() => { });
+  let n = 0, sin = 0; const dias = new Set(), llenos = new Set(); const t0 = today();
+  for (const [i, f] of [...files].entries()) {
+    if (!/^image\//.test(f.type) && !/\.(jpe?g|png|heic|heif|webp|gif)$/i.test(f.name)) continue;
+    let d = day; if (!d) { d = await fileDate(f); if (!d || d > t0) { sin++; d = t0; } }
+    const x = (FX()[d] ??= { ph: [] }); x.ph ??= []; if (x.ph.length >= FOTO_MAX) { llenos.add(d); continue; }
+    toast(`Guardando fotos… ${i + 1} de ${files.length}`);
+    try {
+      const bmp = await toBitmap(f), big = await shrinkBmp(bmp, 1800, 0.85), th = await shrinkBmp(bmp, 360, 0.72); bmp.close?.();
+      const id = uid(); await kvSet('ph:' + id, await encBin(await big.b.arrayBuffer())); await kvSet('th:' + id, await encBin(await th.b.arrayBuffer()));
+      x.ph.push({ id, w: big.w, h: big.h }); n++; dias.add(d);
+    } catch { toast('Una foto no se pudo leer'); }
+  }
+  save(); return { n, sin, dias: [...dias].sort(), llenos: [...llenos] };
+}
+async function delFoto(id) { for (const k of ['ph:', 'th:']) { await kvDel(k + id); const u = phURL.get(k + id); if (u) { URL.revokeObjectURL(u); phURL.delete(k + id); } } }
+/* collage: 1 foto = toda la página; si no, 2 columnas (la 1.ª con la mitad redondeada hacia arriba), como en tu agenda */
+function collageCells(n, W, H, g) {
+  if (!n) return []; if (n === 1) return [{ x: 0, y: 0, w: W, h: H }];
+  const a = Math.ceil(n / 2), b = n - a, cw = (W - g) / 2, out = [];
+  const col = (k, x) => { const ch = (H - g * (k - 1)) / k; for (let i = 0; i < k; i++) out.push({ x, y: i * (ch + g), w: cw, h: ch }); };
+  col(a, 0); col(b, cw + g); return out;
+}
+function collageHTML(ph, big) {
+  const T = fotoTam(); if (!ph?.length) return `<div class="fx-col fx-empty" style="aspect-ratio:${T.w}/${T.h}"><span>Aún no hay fotos</span></div>`;
+  const cells = collageCells(ph.length, 100, 100, 1.4);
+  return `<div class="fx-col" style="aspect-ratio:${T.w}/${T.h}">${ph.map((p, i) => { const c = cells[i]; return `<img data-ph="${esc(p.id)}"${big ? ' data-big' : ''} alt="" style="left:${c.x}%;top:${c.y}%;width:${c.w}%;height:${c.h}%">`; }).join('')}</div>`;
+}
+const fxLabel = d => { const x = pd(d); return pad(x.getDate()) + '-' + MES[x.getMonth()].toLowerCase() + '-' + String(x.getFullYear()).slice(2); };
+function fotoDia(d, back) {
+  const x = FX()[d] || { ph: [] }; x.ph ??= []; let sel = -1;
+  const draw = () => { dialog(`<div class="row sp" style="flex-wrap:nowrap;gap:8px"><h3 style="margin:0;flex:1">📸 ${esc(cap(pd(d).toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' })))}${d.slice(0, 4) !== today().slice(0, 4) ? ' ' + d.slice(0, 4) : ''}</h3><button class="ghost" data-close aria-label="Cerrar">✕</button></div>
+    <div class="row fx-nav" style="gap:6px;flex-wrap:nowrap"><button type="button" id="fx-prev" style="flex:1">◀ ${esc(dshort(addDays(d, -1)))}</button><button type="button" id="fx-sig" style="flex:1.3">⏭ Sin fotos</button><button type="button" id="fx-next" style="flex:1">${esc(dshort(addDays(d, 1)))} ▶</button></div>
+    ${x.ph.length ? collageHTML(x.ph) : `<label class="fx-big" for="fx-in">＋ Elegir fotos de este día<span>De 3 a 6, de tu galería o Archivos</span></label>`}
+    <div class="fx-th">${x.ph.map((p, i) => `<button type="button" class="fx-t" data-fxi="${i}" aria-pressed="${sel === i}" aria-label="Foto ${i + 1}"><img data-ph="${esc(p.id)}" alt=""></button>`).join('')}${x.ph.length && x.ph.length < FOTO_MAX ? `<label class="fx-add" for="fx-in">＋<span>Fotos</span></label>` : ''}${x.ph.length < FOTO_MAX ? `<input type="file" accept="image/*" multiple id="fx-in" hidden>` : ''}</div>
+    ${sel >= 0 ? `<div class="row" style="gap:6px"><button type="button" id="fx-l1" ${sel === 0 ? 'disabled' : ''}>◀ Antes</button><button type="button" id="fx-r1" ${sel === x.ph.length - 1 ? 'disabled' : ''}>Después ▶</button><button type="button" class="ghost" id="fx-del" style="color:var(--r)">🗑 Quitar</button></div><div class="row" style="gap:6px;flex-wrap:nowrap"><input type="date" id="fx-mvd" value="${d}" aria-label="Mover a otro día" style="flex:1"><button type="button" id="fx-mv">📅 Mover a ese día</button></div>` : !x.ph.length ? '' : `<p class="xs sl" style="margin:0">${x.ph.length} de ${FOTO_MAX} fotos · toca una para moverla o quitarla. Así se verá impreso (solo las fotos).</p>`}
+    <div><label for="fx-f">✍️ Frase del día</label><input id="fx-f" maxlength="160" value="${esc(x.f || '')}" placeholder="¿Qué pasó hoy?"></div>
+    <div><label>Ánimo</label><div class="moodrow" id="fx-m">${MOODS.map(m => `<button type="button" data-m="${esc(m)}" aria-pressed="${x.an === m}">${esc(m)}</button>`).join('')}</div></div>
+    <div><label for="fx-lu">📍 Lugar</label><input id="fx-lu" maxlength="60" value="${esc(x.lu || '')}" placeholder="Ej. oficina, casa, Miraflores"></div>
+    <button class="pri" id="fx-ok">Guardar</button>`, dl => {
+    const keep = () => { x.f = $('fx-f').value.trim(); x.lu = $('fx-lu').value.trim(); };
+    const commit = () => { keep(); if (!x.ph.length && !x.f && !x.an && !x.lu) delete FX()[d]; else FX()[d] = x; save(); };
+    const ir = nd => { commit(); fotoDia(nd, back); };
+    $('fx-prev').onclick = () => ir(addDays(d, -1)); $('fx-next').onclick = () => ir(addDays(d, 1));
+    $('fx-sig').onclick = () => { let nd = addDays(d, 1); for (let i = 0; i < 400 && FX()[nd]?.ph?.length; i++) nd = addDays(nd, 1); ir(nd); };
+    $('fx-m').onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; x.an = x.an === b.dataset.m ? '' : b.dataset.m; $('fx-m').querySelectorAll('button').forEach(z => z.setAttribute('aria-pressed', z.dataset.m === x.an)); };
+    dl.querySelector('.fx-th').onclick = e => { const b = e.target.closest('[data-fxi]'); if (!b) return; keep(); sel = sel === +b.dataset.fxi ? -1 : +b.dataset.fxi; draw(); };
+    const mv = k => { keep(); const [p] = x.ph.splice(sel, 1); x.ph.splice(sel + k, 0, p); sel += k; FX()[d] = x; save(); draw(); };
+    if ($('fx-mv')) $('fx-mv').onclick = () => { const nd = $('fx-mvd').value; if (!/^\d{4}-\d{2}-\d{2}$/.test(nd) || nd === d) return toast('Elige otro día'); const y2 = (FX()[nd] ??= { ph: [] }); y2.ph ??= []; if (y2.ph.length >= FOTO_MAX) return toast(`Ese día ya tiene ${FOTO_MAX} fotos`); keep(); const [p] = x.ph.splice(sel, 1); y2.ph.push(p); sel = -1; commit(); draw(); toast(`Foto movida al ${dshort(nd)} ✓`); };
+    if ($('fx-l1')) { $('fx-l1').onclick = () => mv(-1); $('fx-r1').onclick = () => mv(1); $('fx-del').onclick = async () => { keep(); const [p] = x.ph.splice(sel, 1); sel = -1; await delFoto(p.id); commit(); draw(); toast('Foto quitada de Dodo (sigue en tu galería)'); }; }
+    if ($('fx-in')) $('fx-in').onchange = async e => { keep(); FX()[d] = x; const files = [...e.target.files]; if (!files.length) return; const libre = FOTO_MAX - x.ph.length; const r = await addFotos(files.slice(0, libre), d); sel = -1; draw(); toast(files.length > libre ? `Agregué ${r.n}; el máximo es ${FOTO_MAX} por día` : `${r.n} foto${r.n === 1 ? '' : 's'} lista${r.n === 1 ? '' : 's'} ✓`); };
+    $('fx-ok').onclick = () => { commit(); dl.close(); toast('Día guardado ✓'); (back || render)(); };
+  }, true); hydratePh($('dlg-in')); };
+  draw();
+}
+function fotosView() {
+  const t0 = today(), ym = S.fxm || t0.slice(0, 7), [y, m] = ym.split('-').map(Number), dim = new Date(y, m, 0).getDate(), lead = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+  const prev = ymd(new Date(y, m - 2, 1)).slice(0, 7), next = ymd(new Date(y, m, 1)).slice(0, 7);
+  const dias = Array.from({ length: dim }, (_, i) => `${ym}-${pad(i + 1)}`), conF = dias.filter(d => FX()[d]?.ph?.length), hasta = dias.filter(d => d <= t0).length, nF = conF.reduce((s, d) => s + FX()[d].ph.length, 0);
+  const resp = C().fotosResp?.[ym] || 0, falta = nF - resp;
+  const hy = `${y - 1}-${t0.slice(5)}`, hace = ym === t0.slice(0, 7) && FX()[hy]?.ph?.length ? hy : null;
+  return `<div class="row sp" style="margin-bottom:8px"><button type="button" class="ghost" data-fxm="${prev}" aria-label="Mes anterior">◀</button><h2 style="margin:0">📸 ${cap(MESL[m - 1])} ${y}</h2><button type="button" class="ghost" data-fxm="${next}" aria-label="Mes siguiente">▶</button></div>
+  <div class="kpis"><div class="hl">Días con fotos<b>${conF.length} de ${Math.max(hasta, conF.length) || dim}</b></div><div>Fotos del mes<b>${nF}</b><small>${falta > 0 ? `☁ ${falta} sin respaldar` : nF ? '☁ respaldadas ✓' : ''}</small></div></div>
+  ${hace ? `<button type="button" class="card fx-hace" data-fxd="${hy}" style="margin-top:12px;width:100%;text-align:left"><b>✨ Hace un año, hoy</b>${collageHTML(FX()[hy].ph)}</button>` : ''}
+  <div class="fx-cal" style="margin-top:12px">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(w => `<span class="fx-w">${w}</span>`).join('')}${'<span></span>'.repeat(lead)}${dias.map(d => { const x = FX()[d], p = x?.ph?.[0]; return `<button type="button" class="fx-day${d === t0 ? ' hoy' : ''}${d > t0 ? ' fut' : ''}" data-fxd="${d}" aria-label="${esc(dlong(d))}${x?.ph?.length ? ', ' + x.ph.length + ' fotos' : ''}">${p ? `<img data-ph="${esc(p.id)}" alt="">` : ''}<span>${+d.slice(8)}</span>${x?.ph?.length > 1 ? `<i>${x.ph.length}</i>` : ''}</button>`; }).join('')}</div>
+  <div class="grid" style="gap:8px;margin-top:14px">
+    <button class="pri" type="button" data-fxd="${t0}">＋ Fotos de hoy</button>
+    <label class="btn" for="fx-bulk">📥 Agregar varias fotos (cada una a su día)</label><input type="file" accept="image/*" multiple id="fx-bulk" hidden>
+    <button type="button" data-fxpdf="${ym}">🖨️ PDF para imprimir · ${cap(MESL[m - 1])}</button>
+    <button type="button" data-fxbk="${ym}">☁ Respaldar fotos de ${MESL[m - 1]}</button>
+    <details class="card"><summary style="cursor:pointer;font-weight:700">⚙️ Tamaño, prueba y respaldos</summary><div class="grid" style="gap:8px;margin-top:8px">
+      <p class="xs sl" style="margin:0">Tamaño del collage impreso (el espacio donde pegas en tu agenda). Se imprimen 2 por hoja A4, solo las fotos; la fecha va chiquita afuera, para que la cortes.</p>
+      <div class="f2"><label>Ancho (cm)<input id="fx-tw" inputmode="decimal" value="${fotoTam().w}"></label><label>Alto (cm)<input id="fx-th" inputmode="decimal" value="${fotoTam().h}"></label></div>
+      <button type="button" id="fx-tsave">Guardar tamaño</button><button type="button" id="fx-test">🧪 PDF de prueba (casi sin tinta)</button>
+      <label class="btn" for="fx-rest">📂 Cargar un respaldo de fotos</label><input type="file" accept=".json,application/json" id="fx-rest" hidden>
+      <p class="xs sl" style="margin:0" id="fx-uso"></p></div></details>
+  </div>
+  <p class="xs sl" style="margin-top:10px">🔒 Tus fotos se guardan cifradas con tu PIN solo en este iPhone. Respáldalas cada mes (☁): el respaldo de fotos va aparte del de tus finanzas.</p>`;
+}
+async function fotosAfter() { hydratePh($('g-body')); try { const e = await navigator.storage?.estimate?.(); if (e && $('fx-uso')) $('fx-uso').textContent = `Dodo ocupa ${Math.round(e.usage / 1048576)} MB en tu iPhone.`; } catch { } }
+async function loadJsPDF() { if (window.jspdf) return; try { await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'); } catch { await loadScript('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js'); } }
+async function collageCanvas(ph, T, test) {
+  const dpi = 250, px = c => Math.round(c / 2.54 * dpi), W = px(T.w), H = px(T.h), g = px(0.15), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, W, H); const cells = collageCells(test ? 5 : ph.length, W, H, g);
+  if (test) { c.strokeStyle = '#bbb'; c.lineWidth = 3; cells.forEach(z => c.strokeRect(z.x + 2, z.y + 2, z.w - 4, z.h - 4)); c.fillStyle = '#fff'; c.fillRect(px(0.6), H / 2 - px(0.8), W - px(1.2), px(1.9)); c.fillStyle = '#888'; c.font = `${px(0.42)}px sans-serif`; c.textAlign = 'center'; c.fillText(`Prueba: debe medir ${T.w} × ${T.h} cm`, W / 2, H / 2); c.fillText('Ponla sobre tu agenda', W / 2, H / 2 + px(0.7)); return cv; }
+  for (let i = 0; i < ph.length; i++) { const z = cells[i], o = await kvGet('ph:' + ph[i].id); if (!o) continue; const b = await toBitmap(new Blob([await decBin(o)], { type: 'image/jpeg' })), bw = b.naturalWidth || b.width, bh = b.naturalHeight || b.height, s = Math.max(z.w / bw, z.h / bh), sw = z.w / s, sh = z.h / s; c.drawImage(b, (bw - sw) / 2, (bh - sh) / 2, sw, sh, z.x, z.y, z.w, z.h); b.close?.(); }
+  return cv;
+}
+async function fotosPDF(dias, name, test) {
+  try { await loadJsPDF(); } catch { return toast('Sin internet: el PDF necesita conexión la primera vez'); }
+  const { jsPDF } = window.jspdf, T = fotoTam(), W = T.w * 10, H = T.h * 10, doc = new jsPDF({ unit: 'mm', format: 'a4' }), two = 2 * H + 24 <= 297, x0 = (210 - W) / 2;
+  const ys = two ? [(148.5 - H) / 2 + 2, 148.5 + (148.5 - H) / 2] : [(297 - H) / 2];
+  const L = test ? ['prueba'] : dias;
+  for (let k = 0; k < L.length; k++) {
+    if (k && k % ys.length === 0) doc.addPage(); const y = ys[k % ys.length];
+    toast(test ? 'Armando prueba…' : `Armando PDF… ${k + 1} de ${L.length}`);
+    const cv = await collageCanvas(test ? [] : FX()[L[k]].ph, T, test); doc.addImage(cv.toDataURL('image/jpeg', 0.9), 'JPEG', x0, y, W, H);
+    doc.setDrawColor(190); doc.setLineWidth(0.2); for (const [a, b] of [[x0, y], [x0 + W, y], [x0, y + H], [x0 + W, y + H]]) { doc.line(a - 4, b, a - 1.5, b); doc.line(a + 1.5, b, a + 4, b); doc.line(a, b - 4, a, b - 1.5); doc.line(a, b + 1.5, a, b + 4); }
+    doc.setFontSize(7); doc.setTextColor(160); doc.text(test ? 'prueba' : fxLabel(L[k]), x0 + W + 2, y + 3);
+    await new Promise(r => setTimeout(r, 0));
+  }
+  await shareFile(new File([doc.output('blob')], name, { type: 'application/pdf' }), 'PDF listo ✓');
+}
+async function fotosPDFmes(ym) {
+  const D = Object.keys(FX()).filter(d => d.startsWith(ym) && FX()[d].ph?.length).sort();
+  if (!D.length) return toast('Ese mes no tiene fotos todavía');
+  fotosPDF(D, `Mi_dia_${ym}.pdf`);
+}
+async function backupFotos(ym) {
+  const dias = Object.fromEntries(Object.entries(FX()).filter(([d, x]) => d.startsWith(ym) && x.ph?.length)), ids = Object.values(dias).flatMap(x => x.ph.map(p => p.id));
+  if (!ids.length) return toast('Ese mes no tiene fotos todavía');
+  const items = []; for (const id of ids) for (const k of ['ph:', 'th:']) { const o = await kvGet(k + id); if (o) items.push({ k: k + id, iv: b64(o.iv), ct: b64(o.ct) }); }
+  await shareFile(new File([JSON.stringify({ dodoFotos: 1, ym, dias, items })], `Dodo_fotos_${ym}.json`, { type: 'application/json' }), 'Respaldo de fotos listo ✓', () => { (C().fotosResp ??= {})[ym] = ids.length; save(); render(); });
+}
+async function restoreFotos(file) {
+  let o; try { o = JSON.parse(await file.text()); } catch { return toast('Ese archivo no es un respaldo de fotos'); }
+  if (!o?.dodoFotos || !Array.isArray(o.items)) return toast('Ese archivo no es un respaldo de fotos');
+  const it = o.items.map(z => ({ k: z.k, v: { iv: ub64(z.iv), ct: ub64(z.ct).buffer } }));
+  try { if (it[0]) await decBin(it[0].v); } catch { return toast('Ese respaldo es de otra Dodo (otra llave). Restaura primero tu respaldo de finanzas.'); }
+  for (const z of it) await kvSet(z.k, z.v);
+  let n = 0; for (const [d, x] of Object.entries(o.dias || {})) { const cur = FX()[d] ??= { ph: [] }; cur.ph ??= []; for (const p of x.ph || []) if (!cur.ph.some(q => q.id === p.id) && cur.ph.length < FOTO_MAX) { cur.ph.push(p); n++; } for (const k of ['f', 'an', 'lu']) if (!cur[k] && x[k]) cur[k] = x[k]; }
+  (C().fotosResp ??= {})[o.ym] = Math.max(C().fotosResp[o.ym] || 0, Object.values(o.dias || {}).reduce((s, x) => s + (x.ph?.length || 0), 0));
+  save(); renderMetas(); toast(`Listo ✓ ${Math.round(it.length / 2)} fotos de ${MESL[+o.ym.slice(5) - 1]} ${o.ym.slice(0, 4)} de vuelta en Dodo`);
+}
+function fotosClick(e) {
+  const t = e.target;
+  const fm = t.closest('[data-fxm]'); if (fm) { S.fxm = fm.dataset.fxm; renderMetas(); return true; }
+  const fd = t.closest('[data-fxd]'); if (fd) { fotoDia(fd.dataset.fxd, renderMetas); return true; }
+  const fp = t.closest('[data-fxpdf]'); if (fp) { fotosPDFmes(fp.dataset.fxpdf); return true; }
+  if (t.id === 'fx-tsave') { const w = num($('fx-tw').value), h = num($('fx-th').value); if (!(w >= 4 && w <= 19 && h >= 4 && h <= 27)) { toast('Revisa las medidas (en cm)'); return true; } C().fotoTam = { w, h }; save(); renderMetas(); toast('Tamaño guardado'); return true; }
+  if (t.id === 'fx-test') { fotosPDF([], 'Mi_dia_prueba.pdf', true); return true; }
+  return false;
+}
+function fotosChange(e) {
+  if (e.target.id === 'fx-bulk') { const f = [...e.target.files]; if (!f.length) return true; addFotos(f, null).then(r => { renderMetas(); toast(`${r.n} fotos en ${r.dias.length} día${r.dias.length === 1 ? '' : 's'}${r.sin ? ` · ${r.sin} sin fecha → hoy` : ''}${r.llenos.length ? ` · ${r.llenos.length} día(s) ya tenían ${FOTO_MAX}` : ''}`); }); return true; }
+  if (e.target.id === 'fx-rest') { const f = e.target.files[0]; if (f) restoreFotos(f); return true; }
+  return false;
+}
+function fotoHoyCard() {
+  const t0 = today(), x = FX()[t0], hy = `${+t0.slice(0, 4) - 1}-${t0.slice(5)}`, h = FX()[hy];
+  const ph = x?.ph || [];
+  return `<div class="card" style="margin-top:12px"><div class="row sp"><h3 style="margin:0">📸 Tu día</h3><button type="button" class="ghost" data-fxhoy="${t0}" style="min-height:36px;padding:2px 12px">${ph.length ? 'Editar' : '＋ Fotos'}</button></div>${ph.length ? `<div class="fx-strip" data-fxhoy="${t0}">${ph.map(p => `<img data-ph="${esc(p.id)}" alt="">`).join('')}</div>${x.f ? `<p class="sm" style="margin:6px 0 0">«${esc(x.f)}»</p>` : ''}` : '<p class="sm sl" style="margin:4px 0 0">Elige de 3 a 6 fotos de hoy para tu Photo x Day.</p>'}${h?.ph?.length ? `<button type="button" class="ghost" data-fxhoy="${hy}" style="margin-top:8px;width:100%">✨ Ver hace un año, hoy</button>` : ''}</div>`;
+}
 function last7Card() {
   const days = Array.from({ length: 7 }, (_, i) => addDays(today(), i - 6)), v = days.map(() => 0);
   for (const m of S.D.movs) { if (m.f < days[0] || m.f > days[6] || !m._k.gc) continue; v[days.indexOf(m.f)] += m._k.gc; }
@@ -608,13 +786,15 @@ function aPres() {
   const ym = `${S.ay}-${pad(S.am)}`, cats = presCats(ym), G = cats.reduce((s, c) => s + c.g, 0), P = cats.reduce((s, c) => s + c.p, 0);
   const isNow = ym === today().slice(0, 7), [y, mo] = ym.split('-').map(Number), dim = new Date(y, mo, 0).getDate(), passed = isNow ? new Date().getDate() / dim : 1;
   const grp = { Fijos: 0, Variables: 0, Gustos: 0, 'Sin clasificar': 0 }; for (const c of cats) for (const s of c.subs) grp[s.grp || 'Variables'] = (grp[s.grp || 'Variables'] || 0) + s.g;
-  const ok = cats.filter(c => c.lim > 0 && c.g < c.lim), over = cats.filter(c => c.over > 0.5);
+  const SS = cats.flatMap(c => c.subs.map(x => ({ ...x, c: c.c }))), ok = SS.filter(x => x.lim - x.g > 0.5).sort((a, b) => (b.lim - b.g) - (a.lim - a.g)), over = SS.filter(x => x.g - x.lim > 0.5).sort((a, b) => (b.g - b.lim) - (a.g - a.lim));
+  const chip = (x, v, cl) => `<span class="chip ${cl}">${SUBICO[x.s] ? SUBICO[x.s] + ' ' : ''}${esc(x.s)} · ${esc(fmt0(v))}</span>`, more = (L, n) => L.length > n ? `<span class="chip">y ${L.length - n} más</span>` : '';
   $('a-tit').textContent = G <= P ? `${cap(MESL[mo - 1])}: vas dentro de tu presupuesto` : `${cap(MESL[mo - 1])}: te pasaste del presupuesto`;
   const ic = { Fijos: '📌', Variables: '🛒', Gustos: '🎈', 'Sin clasificar': '❓' };
   return `<div class="card"><div class="row sp"><b>Gastaste ${esc(fmt0(G))} de ${esc(fmt0(P))}</b><span class="${G > P ? 'neg' : 'pos'}">${G > P ? 'te pasaste ' + esc(fmt0(G - P)) : 'te quedan ' + esc(fmt0(P - G))}</span></div><div class="bar" style="height:14px;margin-top:8px;position:relative"><i style="width:${Math.min(100, G / (P || 1) * 100)}%;background:${G / (P || 1) > passed + 0.05 ? 'var(--r)' : 'var(--g)'}"></i></div><p class="xs sl" style="margin:6px 0 0">Usaste ${pct(G / (P || 1))} · ${isNow ? 'pasó el ' + pct(passed) + ' del mes' : 'mes completo'}</p></div>
   <div class="kpis" style="margin-top:12px">${Object.entries(grp).filter(([, v], i) => v || i < 3).map(([k, v]) => `<div>${ic[k]} ${esc(k)}<b class="num">${esc(fmt0(v))}</b><small>${pct(v / (G || 1))} de tu gasto</small></div>`).join('')}</div>
-  ${ok.length ? `<p class="sm" style="margin:14px 0 6px"><b>Aún puedes gastar en:</b></p><div class="chips">${ok.map(c => `<span class="chip ok">${esc(c.c)} · ${esc(fmt0(c.lim - c.g))}</span>`).join('')}</div>` : ''}
-  ${over.length ? `<p class="sm" style="margin:12px 0 6px"><b>Ya no (te pasaste):</b></p><div class="chips">${over.map(c => `<span class="chip no">${esc(c.c)} · ${esc(fmt0(c.over))}</span>`).join('')}</div>` : ''}
+  ${ok.length ? `<p class="sm" style="margin:14px 0 6px"><b>Aún te queda en:</b></p><div class="chips">${ok.slice(0, 10).map(x => chip(x, x.lim - x.g, 'ok')).join('')}${more(ok, 10)}</div>` : ''}
+  ${over.length ? `<p class="sm" style="margin:12px 0 6px"><b>Te pasaste en:</b></p><div class="chips">${over.slice(0, 10).map(x => chip(x, x.g - x.lim, 'no')).join('')}${more(over, 10)}</div>` : ''}
+  ${ok.length || over.length ? `<p class="xs sl" style="margin:8px 0 0">Va por subcategoría: en una misma categoría te puede sobrar en una cosa y pasarte en otra. El total de cada categoría está abajo.</p>` : ''}
   ${sobresCard(ym)}
   <h3 style="margin:18px 0 6px">Por categoría</h3><p class="xs sl" style="margin:0 0 6px">Toca una categoría para ver sus subcategorías. Con ✎ cambias el presupuesto.</p>
   ${cats.map(c => { const r = c.lim - c.g, s = c.lim ? (r >= 0 ? (c.g / c.lim > passed + 0.1 ? '🟡' : '🟢') : '🔴') : (c.g ? '⚪ sin tope' : '⚪'); const d = c.prev ? c.g - c.prev : null;
@@ -735,7 +915,7 @@ function cuadre(cta) {
 }
 /* AYUDA: el manual con fotos (datos inventados) vive en /manual y se abre aquí dentro */
 function ayuda() {
-  const sec = { hoy: 'hoy', movs: 'movs', metas: 'metas', mas: 'mas', analisis: { plan: 'pf', pres: 'sobres', cta: 'tarjeta', tar: 'tarjeta', panel: 'analisis' }[S.a] || 'analisis' }[S.view] || 'abrir';
+  const sec = { hoy: 'hoy', movs: 'movs', metas: S.g === 'fx' ? 'midia' : 'metas', mas: 'mas', analisis: { plan: 'pf', pres: 'sobres', cta: 'tarjeta', tar: 'tarjeta', panel: 'analisis' }[S.a] || 'analisis' }[S.view] || 'abrir';
   let o = $('manual'); if (!o) { o = document.createElement('div'); o.id = 'manual'; o.innerHTML = `<div class="mbar"><b>📖 Manual de Dodo</b><button type="button" id="man-x" aria-label="Cerrar">✕</button></div><iframe title="Manual de Dodo"></iframe>`; document.body.appendChild(o); o.querySelector('#man-x').onclick = () => { o.style.display = 'none'; document.body.style.overflow = ''; }; }
   const fr = o.querySelector('iframe'); fr.onload = () => setTimeout(() => { try { fr.contentDocument.getElementById(sec)?.scrollIntoView(); } catch {} }, 250); fr.src = 'manual.html#' + sec; o.style.display = 'flex'; document.body.style.overflow = 'hidden';
 }
@@ -822,8 +1002,9 @@ const metaSaldo = g => (g.ap || []).reduce((s, a) => s + (+a.m || 0), 0);
 function metaRitmo(g) { const lim = addDays(today(), -90); return (g.ap || []).filter(a => a.f >= lim && a.m > 0).reduce((s, a) => s + a.m, 0) / 3; }
 function renderMetas() {
   const t = S.g || 'aho';
-  const seg = `<div class="seg" role="group" aria-label="Sección" id="g-seg" style="margin-bottom:14px"><button type="button" data-gt="aho" aria-pressed="${t === 'aho'}">💰 Ahorro</button><button type="button" data-gt="mi" aria-pressed="${t === 'mi'}">🧭 Mi ${miYear()}</button><button type="button" data-gt="apr" aria-pressed="${t === 'apr'}">📚 Aprendizaje</button></div>`;
-  $('g-body').innerHTML = seg + (t === 'mi' ? miView() : t === 'apr' ? aprView() : metasAho());
+  const seg = `<div class="seg" role="group" aria-label="Sección" id="g-seg" style="margin-bottom:14px"><button type="button" data-gt="aho" aria-pressed="${t === 'aho'}">💰 Ahorro</button><button type="button" data-gt="mi" aria-pressed="${t === 'mi'}">🧭 Mi ${miYear()}</button><button type="button" data-gt="apr" aria-pressed="${t === 'apr'}">📚 Aprendizaje</button><button type="button" data-gt="fx" aria-pressed="${t === 'fx'}">📸 Mi día</button></div>`;
+  $('g-body').innerHTML = seg + (t === 'fx' ? fotosView() : t === 'mi' ? miView() : t === 'apr' ? aprView() : metasAho());
+  if (t === 'fx') fotosAfter();
 }
 function metasAho() {
   const M = C().metas ??= []; const ctas = [...new Set(M.map(g => g.cta).filter(Boolean))];
@@ -838,10 +1019,12 @@ function metasAho() {
   const conc = C().conciertos || []; if (conc.length) h += `<details class="card" style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">🎤 Ideas de tu hoja Conciertos</summary><div class="lst" style="margin-top:8px">${conc.map((c, i) => `<div class="r"><span><b>${esc(c.a)}</b><br><span class="xs sl">${esc(c.est || '')} · prob. ${pct(c.prob)} · ${esc(c.zona || '')}</span></span><button class="ghost" data-gconc="${i}" style="min-height:36px;padding:2px 10px">${esc(fmt0(c.total || c.precio))} · crear</button></div>`).join('')}</div></details>`;
   return h;
 }
+$('g-body').addEventListener('change', e => { fotosChange(e); });
+document.addEventListener('click', e => { const h = e.target.closest('[data-fxhoy]'); if (h) return fotoDia(h.dataset.fxhoy); const b = e.target.closest('[data-fxbk]'); if (b) backupFotos(b.dataset.fxbk); });
 $('g-body').addEventListener('click', e => {
   const M = C().metas; const t = e.target;
   const gt = t.closest('[data-gt]'); if (gt) { S.g = gt.dataset.gt; return renderMetas(); }
-  if (miClick(e) || aprClick(e)) return;
+  if (fotosClick(e) || miClick(e) || aprClick(e)) return;
   if (t.id === 'g-new') return editMeta(null);
   if (t.dataset.ged != null) return editMeta(+t.dataset.ged);
   if (t.dataset.gconc != null) { const c = C().conciertos[+t.dataset.gconc]; return editMeta(null, { n: 'Concierto ' + c.a, e: '🎤', cta: 'Concierto Ahorro', obj: c.total || c.precio }); }
@@ -1189,7 +1372,7 @@ document.addEventListener('click', e => { const s = e.target.closest('#v-hoy [da
 /* ---------- MÁS ---------- */
 function renderMas() {
   const c = C(), lb = S.D.meta?.lastBackup;
-  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v7.5 · 22 dic 2026</span></div><div class="menu">
+  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v8.1 · 25 dic 2026</span></div><div class="menu">
   <div class="card"><h3>☁ Respaldo</h3><p class="sm sl" style="margin:0">${lb ? 'Último: ' + esc(new Date(lb).toLocaleString('es-PE')) : 'Aún no respaldas.'} Se guarda un archivo cifrado con tu PIN. En el menú elige la app <b>OneDrive</b> → E.C.</p><button class="pri" id="x-bk">Respaldar ahora</button><button id="x-rs">Restaurar desde un respaldo</button><button class="ghost" id="x-patch">Cargar un complemento</button></div>
   <div class="card"><h3>📊 Excel</h3><p class="sm sl" style="margin:0">Descarga un Excel con el formato de tu Finanzas_Personales: Panel, Movimientos (mismas columnas), Gastos del mes, Resumen por año, Categorías, Comercios, Cuentas, Me deben, Diario, Presupuesto, Reglas y Config, con sus colores.</p><button class="pri" id="x-xl">Descargar Excel</button><button id="x-paste">Pegar filas desde Excel o del banco</button></div>
   <div class="card"><h3>🎉 Año nuevo</h3><p class="sm sl" style="margin:0">Cada diciembre: arma tu plan, presupuesto, Mi y Aprendizaje del año siguiente. Tu historia no se toca.</p>${(C().plan?.anio || 0) > yearNow() || ((C().plan?.anio || 0) === yearNow() && new Date().getMonth() < 11) ? `<button class="pri" disabled>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button><p class="xs sl" style="margin:0">Se activa el 1 de diciembre de ${C().plan?.anio || yearNow()}.</p>` : `<button class="pri" data-newyear>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button>`}</div>
