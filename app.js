@@ -154,7 +154,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) hidde
 
 /* ---------- utilidades UI ---------- */
 let tt;
-function toast(m, undo) { $('t-msg').textContent = m; const b = $('t-btn'); b.hidden = !undo; b.onclick = () => { b.hidden = true; $('toast').style.display = 'none'; undo(); }; $('toast').style.display = 'flex'; clearTimeout(tt); tt = setTimeout(() => $('toast').style.display = 'none', undo ? 6000 : 3500); }
+function toast(m, undo) { const tw = $('toast'), dl = $('dlg'); if (dl?.open) { if (tw.parentNode !== dl) dl.appendChild(tw); } else if (tw.parentNode !== document.body) document.body.appendChild(tw); $('t-msg').textContent = m; const b = $('t-btn'); b.hidden = !undo; b.onclick = () => { b.hidden = true; $('toast').style.display = 'none'; undo(); }; $('toast').style.display = 'flex'; clearTimeout(tt); tt = setTimeout(() => $('toast').style.display = 'none', undo ? 6000 : 3500); }
 function dialog(html, bind, sheet) { const d = $('dlg'); d.className = sheet ? 'sheet' : ''; $('dlg-in').innerHTML = html; bind?.(d); if (!d.open) d.showModal(); return d; }
 function ask(t, body, yes, fn) { dialog(`<h3>${esc(t)}</h3><p class="sm">${esc(body)}</p><div class="row"><button class="pri" id="d-yes">${esc(yes)}</button><button id="d-no">Cancelar</button></div>`, d => { $('d-yes').onclick = () => { d.close(); fn(); }; $('d-no').onclick = () => d.close(); }); }
 $('dlg').addEventListener('click', e => { if (e.target === $('dlg')) $('dlg').close(); if (e.target.closest('[data-close]')) $('dlg').close(); });
@@ -295,6 +295,7 @@ function renderHoy(nav) {
   const nx = nextAgenda(); if (nx) al.push(`<a class="alert" href="#analisis" data-go="analisis:age">📌 ${esc(dshort(nx.f))}: ${esc(nx.q.slice(0, 60))}${nx.m ? ` <b class="num">${esc(fmt0(nx.m))}</b>` : ''}</a>`);
   { const y = +today().slice(0, 4), mo = +today().slice(5, 7), dm = +today().slice(8, 10); if (((mo === 5) || (mo === 6 && dm <= 15)) && !utilDe(y) && !C().utilNo?.[y]) al.push(`<div class="alert" style="background:#ecfdf5;color:#101418">💰 ¿Ya te llegaron tus utilidades ${y - 1} (OVOSUR, Manpower…)?<div class="row" style="gap:8px;margin-top:8px"><button type="button" class="pri" data-util="${y}" style="flex:1">Sí, anotarlas</button><button type="button" class="ghost" data-utilno="${y}" style="flex:1">No me tocó</button></div></div>`); }
   al.push(ingresosCard());
+  { const nS = SIN().length; if (nS) al.push(`<button type="button" class="alert" data-fxsin2 style="width:100%;text-align:left">📥 Tienes <b>${nS} foto${nS === 1 ? '' : 's'} sin fecha</b> en Mi día · toca para ubicarlas</button>`); }
   al.push(fotoHoyCard());
   { const t0 = today(), pm = ymd(new Date(+t0.slice(0, 4), +t0.slice(5, 7) - 2, 1)).slice(0, 7), nP = Object.entries(FX()).filter(([d]) => d.startsWith(pm)).reduce((s2, [, x]) => s2 + (x.ph?.length || 0), 0); if (+t0.slice(8) <= 15 && nP > (C().fotosResp?.[pm] || 0)) al.push(`<button type="button" class="alert" data-fxbk="${pm}" style="width:100%;text-align:left">☁ Respalda tus fotos de ${MESL[+pm.slice(5) - 1]} (${nP - (C().fotosResp?.[pm] || 0)} sin respaldo) · tocar</button>`); }
   al.push(last7Card());
@@ -405,6 +406,7 @@ const p0 = () => C().plan?.anio || '';
 /* ---------- 📸 MI DÍA (Photo x Day): fotos cifradas en IndexedDB ('ph:id' grande, 'th:id' miniatura); datos del día en S.D.fotos ---------- */
 const FOTO_MAX = 6;
 const FX = () => (S.D.fotos ??= {});
+const SIN = () => (S.D.fotosSin ??= []);
 const fotoTam = () => ({ w: 11, h: 13, ...(C().fotoTam || {}) });
 const phURL = new Map();
 let dkCache = null, dkFor = null;
@@ -443,34 +445,67 @@ async function fileDate(f) {
 }
 async function toBitmap(blob) { try { return await createImageBitmap(blob); } catch { return await new Promise((ok, ko) => { const u = URL.createObjectURL(blob), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => { URL.revokeObjectURL(u); ko(new Error('imagen')); }; im.src = u; }); } }
 async function shrinkBmp(bmp, max, q) { const W = bmp.naturalWidth || bmp.width, H = bmp.naturalHeight || bmp.height, r = Math.min(1, max / Math.max(W, H)), w = Math.round(W * r), h = Math.round(H * r), c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(bmp, 0, 0, w, h); const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', q)); return { b, w, h }; }
+async function hashBuf(buf) { const h = new Uint8Array(await crypto.subtle.digest('SHA-256', buf)); return [...h.slice(0, 10)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+/* huellas de las fotos ya guardadas (de su miniatura): la misma foto da la misma miniatura, así se detectan repetidas */
+async function huellas() {
+  const hs = new Set(); let cambio = false;
+  for (const p of [...Object.values(FX()).flatMap(x => x.ph || []), ...SIN()]) {
+    if (!p.hh) { try { const o = await kvGet('th:' + p.id); if (o) { p.hh = await hashBuf(await decBin(o)); cambio = true; } } catch { } }
+    if (p.hh) hs.add(p.hh);
+  }
+  if (cambio) save(); return hs;
+}
 async function addFotos(files, day) {
   navigator.storage?.persist?.().catch(() => { });
-  let n = 0, sin = 0; const dias = new Set(), llenos = new Set(); const t0 = today();
+  let n = 0, sin = 0, rep = 0; const dias = new Set(), llenos = new Set(); const t0 = today();
+  toast('Revisando fotos repetidas…'); const hs = await huellas();
   for (const [i, f] of [...files].entries()) {
     if (!/^image\//.test(f.type) && !/\.(jpe?g|png|heic|heif|webp|gif)$/i.test(f.name)) continue;
-    let d = day; if (!d) { d = await fileDate(f); if (!d || d > t0) { sin++; d = t0; } }
-    const x = (FX()[d] ??= { ph: [] }); x.ph ??= []; if (x.ph.length >= FOTO_MAX) { llenos.add(d); continue; }
     toast(`Guardando fotos… ${i + 1} de ${files.length}`);
     try {
-      const bmp = await toBitmap(f), big = await shrinkBmp(bmp, 1800, 0.85), th = await shrinkBmp(bmp, 360, 0.72); bmp.close?.();
-      const id = uid(); await kvSet('ph:' + id, await encBin(await big.b.arrayBuffer())); await kvSet('th:' + id, await encBin(await th.b.arrayBuffer()));
-      x.ph.push({ id, w: big.w, h: big.h }); n++; dias.add(d);
+      const bmp = await toBitmap(f), th = await shrinkBmp(bmp, 360, 0.72), tb = await th.b.arrayBuffer(), h = await hashBuf(tb);
+      if (hs.has(h)) { rep++; bmp.close?.(); continue; }
+      let d = day; if (!d) { d = await fileDate(f); if (d && d > t0) d = null; }
+      const x = d ? (FX()[d] ??= { ph: [] }) : null; if (x) { x.ph ??= []; if (x.ph.length >= FOTO_MAX) { llenos.add(d); bmp.close?.(); continue; } }
+      const big = await shrinkBmp(bmp, 1800, 0.88); bmp.close?.();
+      const id = uid(); await kvSet('ph:' + id, await encBin(await big.b.arrayBuffer())); await kvSet('th:' + id, await encBin(tb));
+      const rec = { id, w: big.w, h: big.h, hh: h }; hs.add(h);
+      if (x) { x.ph.push(rec); n++; dias.add(d); } else { SIN().push({ ...rec, nm: (f.name || '').slice(0, 40) }); sin++; }
     } catch { toast('Una foto no se pudo leer'); }
   }
-  save(); return { n, sin, dias: [...dias].sort(), llenos: [...llenos] };
+  save(); return { n, sin, rep, dias: [...dias].sort(), llenos: [...llenos] };
 }
 async function delFoto(id) { for (const k of ['ph:', 'th:']) { await kvDel(k + id); const u = phURL.get(k + id); if (u) { URL.revokeObjectURL(u); phURL.delete(k + id); } } }
 /* collage: 1 foto = toda la página; si no, 2 columnas (la 1.ª con la mitad redondeada hacia arriba), como en tu agenda */
-function collageCells(n, W, H, g) {
-  if (!n) return []; if (n === 1) return [{ x: 0, y: 0, w: W, h: H }];
-  const a = Math.ceil(n / 2), b = n - a, cw = (W - g) / 2, out = [];
-  const col = (k, x) => { const ch = (H - g * (k - 1)) / k; for (let i = 0; i < k; i++) out.push({ x, y: i * (ch + g), w: cw, h: ch }); };
-  col(a, 0); col(b, cw + g); return out;
+/* collage SIN recortar ni estirar, tipo álbum: prueba todas las formas de partir la hoja (bloques lado a lado o uno encima
+   de otro, anidados, respetando el orden) y elige la que más llena el recuadro sin dejar fotos diminutas.
+   Cada foto conserva su forma; los tamaños pueden variar. */
+function collageLayout(ars, W, H, g) {
+  const n = ars.length; if (!n) return []; const memo = {};
+  const trees = (i, j) => { const k = i + ',' + j; if (memo[k]) return memo[k]; let out = [];
+    if (i === j) out = [{ ar: ars[i], i }];
+    else for (let m = i; m < j; m++) for (const A of trees(i, m)) for (const B of trees(m + 1, j)) { out.push({ ar: A.ar + B.ar, h: 1, A, B }); out.push({ ar: 1 / (1 / A.ar + 1 / B.ar), h: 0, A, B }); }
+    if (out.length > 1500) out = out.sort((p, q) => Math.abs(Math.log(p.ar)) - Math.abs(Math.log(q.ar))).slice(0, 1500);
+    return memo[k] = out; };
+  const place = (t, x, y, w, h, acc) => { if (t.i !== undefined) { acc.push({ i: t.i, x, y, w, h }); return; }
+    if (t.h) { const wa = w * t.A.ar / (t.A.ar + t.B.ar); place(t.A, x, y, wa, h, acc); place(t.B, x + wa, y, w - wa, h, acc); }
+    else { const ha = h * (1 / t.A.ar) / (1 / t.A.ar + 1 / t.B.ar); place(t.A, x, y, w, ha, acc); place(t.B, x, y + ha, w, h - ha, acc); } };
+  let best = null;
+  for (const t of trees(0, n - 1)) {
+    const fw = t.ar > W / H ? W : H * t.ar, fh = fw / t.ar, acc = []; place(t, 0, 0, fw, fh, acc);
+    const areas = acc.map(c => c.w * c.h), mean = areas.reduce((u, v) => u + v, 0) / n, cov = fw * fh / (W * H);
+    const score = cov + 0.25 * Math.min(1, Math.min(...areas) / mean / 0.5);
+    if (!best || score > best.score + 1e-9) best = { score, acc, fw, fh };
+  }
+  const ox = (W - best.fw) / 2, oy = (H - best.fh) / 2, out = [];
+  for (const c of best.acc) { const cw = Math.max(1e-3, c.w - g), ch = Math.max(1e-3, c.h - g), ar = ars[c.i], w = Math.min(cw, ch * ar), h = w / ar; out[c.i] = { x: ox + c.x + (c.w - w) / 2, y: oy + c.y + (c.h - h) / 2, w, h }; }
+  return out;
 }
-function collageHTML(ph, big) {
+const fxArs = ph => ph.map(p => p.w && p.h ? p.w / p.h : 0.75);
+function collageHTML(ph) {
   const T = fotoTam(); if (!ph?.length) return `<div class="fx-col fx-empty" style="aspect-ratio:${T.w}/${T.h}"><span>Aún no hay fotos</span></div>`;
-  const cells = collageCells(ph.length, 100, 100, 1.4);
-  return `<div class="fx-col" style="aspect-ratio:${T.w}/${T.h}">${ph.map((p, i) => { const c = cells[i]; return `<img data-ph="${esc(p.id)}"${big ? ' data-big' : ''} alt="" style="left:${c.x}%;top:${c.y}%;width:${c.w}%;height:${c.h}%">`; }).join('')}</div>`;
+  const W = T.w * 10, H = T.h * 10, cells = collageLayout(fxArs(ph), W, H, 1.5);
+  return `<div class="fx-col" style="aspect-ratio:${T.w}/${T.h}">${ph.map((p, i) => { const c = cells[i]; return `<img data-ph="${esc(p.id)}" data-big alt="" style="left:${c.x / W * 100}%;top:${c.y / H * 100}%;width:${c.w / W * 100}%;height:${c.h / H * 100}%">`; }).join('')}</div>`;
 }
 const fxLabel = d => { const x = pd(d); return pad(x.getDate()) + '-' + MES[x.getMonth()].toLowerCase() + '-' + String(x.getFullYear()).slice(2); };
 function fotoDia(d, back) {
@@ -479,7 +514,7 @@ function fotoDia(d, back) {
     <div class="row fx-nav" style="gap:6px;flex-wrap:nowrap"><button type="button" id="fx-prev" style="flex:1">◀ ${esc(dshort(addDays(d, -1)))}</button><button type="button" id="fx-sig" style="flex:1.3">⏭ Sin fotos</button><button type="button" id="fx-next" style="flex:1">${esc(dshort(addDays(d, 1)))} ▶</button></div>
     ${x.ph.length ? collageHTML(x.ph) : `<label class="fx-big" for="fx-in">＋ Elegir fotos de este día<span>De 3 a 6, de tu galería o Archivos</span></label>`}
     <div class="fx-th">${x.ph.map((p, i) => `<button type="button" class="fx-t" data-fxi="${i}" aria-pressed="${sel === i}" aria-label="Foto ${i + 1}"><img data-ph="${esc(p.id)}" alt=""></button>`).join('')}${x.ph.length && x.ph.length < FOTO_MAX ? `<label class="fx-add" for="fx-in">＋<span>Fotos</span></label>` : ''}${x.ph.length < FOTO_MAX ? `<input type="file" accept="image/*" multiple id="fx-in" hidden>` : ''}</div>
-    ${sel >= 0 ? `<div class="row" style="gap:6px"><button type="button" id="fx-l1" ${sel === 0 ? 'disabled' : ''}>◀ Antes</button><button type="button" id="fx-r1" ${sel === x.ph.length - 1 ? 'disabled' : ''}>Después ▶</button><button type="button" class="ghost" id="fx-del" style="color:var(--r)">🗑 Quitar</button></div><div class="row" style="gap:6px;flex-wrap:nowrap"><input type="date" id="fx-mvd" value="${d}" aria-label="Mover a otro día" style="flex:1"><button type="button" id="fx-mv">📅 Mover a ese día</button></div>` : !x.ph.length ? '' : `<p class="xs sl" style="margin:0">${x.ph.length} de ${FOTO_MAX} fotos · toca una para moverla o quitarla. Así se verá impreso (solo las fotos).</p>`}
+    ${sel >= 0 ? `<div class="row" style="gap:6px"><button type="button" id="fx-l1" ${sel === 0 ? 'disabled' : ''}>◀ Antes</button><button type="button" id="fx-r1" ${sel === x.ph.length - 1 ? 'disabled' : ''}>Después ▶</button><button type="button" class="ghost" id="fx-del" style="color:var(--r)">🗑 Quitar</button></div><div class="row" style="gap:6px;flex-wrap:nowrap"><input type="date" id="fx-mvd" value="${d}" aria-label="Mover a otro día" style="flex:1"><button type="button" id="fx-mv">📅 Mover a ese día</button></div><button type="button" class="ghost" id="fx-tosin">📥 No es de este día (a «sin fecha»)</button>` : !x.ph.length ? '' : `<p class="xs sl" style="margin:0">${x.ph.length} de ${FOTO_MAX} fotos · toca una para moverla o quitarla. Así se verá impreso (solo las fotos).</p>`}
     <div><label for="fx-f">✍️ Frase del día</label><input id="fx-f" maxlength="160" value="${esc(x.f || '')}" placeholder="¿Qué pasó hoy?"></div>
     <div><label>Ánimo</label><div class="moodrow" id="fx-m">${MOODS.map(m => `<button type="button" data-m="${esc(m)}" aria-pressed="${x.an === m}">${esc(m)}</button>`).join('')}</div></div>
     <div><label for="fx-lu">📍 Lugar</label><input id="fx-lu" maxlength="60" value="${esc(x.lu || '')}" placeholder="Ej. oficina, casa, Miraflores"></div>
@@ -492,11 +527,28 @@ function fotoDia(d, back) {
     $('fx-m').onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; x.an = x.an === b.dataset.m ? '' : b.dataset.m; $('fx-m').querySelectorAll('button').forEach(z => z.setAttribute('aria-pressed', z.dataset.m === x.an)); };
     dl.querySelector('.fx-th').onclick = e => { const b = e.target.closest('[data-fxi]'); if (!b) return; keep(); sel = sel === +b.dataset.fxi ? -1 : +b.dataset.fxi; draw(); };
     const mv = k => { keep(); const [p] = x.ph.splice(sel, 1); x.ph.splice(sel + k, 0, p); sel += k; FX()[d] = x; save(); draw(); };
-    if ($('fx-mv')) $('fx-mv').onclick = () => { const nd = $('fx-mvd').value; if (!/^\d{4}-\d{2}-\d{2}$/.test(nd) || nd === d) return toast('Elige otro día'); const y2 = (FX()[nd] ??= { ph: [] }); y2.ph ??= []; if (y2.ph.length >= FOTO_MAX) return toast(`Ese día ya tiene ${FOTO_MAX} fotos`); keep(); const [p] = x.ph.splice(sel, 1); y2.ph.push(p); sel = -1; commit(); draw(); toast(`Foto movida al ${dshort(nd)} ✓`); };
+    if ($('fx-mv')) $('fx-mv').onclick = () => { const nd = $('fx-mvd').value; if (!/^\d{4}-\d{2}-\d{2}$/.test(nd) || nd === d) return toast('Primero toca la fecha y elige el día al que va la foto'); const y2 = (FX()[nd] ??= { ph: [] }); y2.ph ??= []; if (y2.ph.length >= FOTO_MAX) return toast(`El ${dshort(nd)} ya tiene ${FOTO_MAX} fotos: quita una de ese día primero`); keep(); const [p] = x.ph.splice(sel, 1); y2.ph.push(p); sel = -1; commit(); draw(); toast(`Foto movida al ${dshort(nd)} ✓`); };
+    if ($('fx-tosin')) $('fx-tosin').onclick = () => { keep(); const [p] = x.ph.splice(sel, 1); SIN().push(p); sel = -1; commit(); draw(); toast('Foto pasada a «📥 Fotos sin fecha»'); };
     if ($('fx-l1')) { $('fx-l1').onclick = () => mv(-1); $('fx-r1').onclick = () => mv(1); $('fx-del').onclick = async () => { keep(); const [p] = x.ph.splice(sel, 1); sel = -1; await delFoto(p.id); commit(); draw(); toast('Foto quitada de Dodo (sigue en tu galería)'); }; }
-    if ($('fx-in')) $('fx-in').onchange = async e => { keep(); FX()[d] = x; const files = [...e.target.files]; if (!files.length) return; const libre = FOTO_MAX - x.ph.length; const r = await addFotos(files.slice(0, libre), d); sel = -1; draw(); toast(files.length > libre ? `Agregué ${r.n}; el máximo es ${FOTO_MAX} por día` : `${r.n} foto${r.n === 1 ? '' : 's'} lista${r.n === 1 ? '' : 's'} ✓`); };
+    if ($('fx-in')) $('fx-in').onchange = async e => { keep(); FX()[d] = x; const files = [...e.target.files]; if (!files.length) return; const libre = FOTO_MAX - x.ph.length; const r = await addFotos(files.slice(0, libre), d); sel = -1; draw(); toast((files.length > libre ? `Agregué ${r.n}; el máximo es ${FOTO_MAX} por día` : `${r.n} foto${r.n === 1 ? '' : 's'} lista${r.n === 1 ? '' : 's'} ✓`) + (r.rep ? ` · ${r.rep} repetida${r.rep === 1 ? '' : 's'}, no la${r.rep === 1 ? '' : 's'} agregué` : '')); };
     $('fx-ok').onclick = () => { commit(); dl.close(); toast('Día guardado ✓'); (back || render)(); };
   }, true); hydratePh($('dlg-in')); };
+  draw();
+}
+function sinAlert() { const n = SIN().length; return n ? `<button type="button" class="alert" data-fxsin style="width:100%;text-align:left;margin-top:10px;background:#fff4d6;color:#101418">📥 Tienes <b>${n} foto${n === 1 ? '' : 's'} sin fecha</b> · toca para ubicarlas en su día</button>` : ''; }
+function fotosSin(back) {
+  let selS = new Set();
+  const draw = () => { const L = SIN(); if (!L.length) { $('dlg').close(); toast('¡Listo! Ya no quedan fotos sin fecha ✓'); (back || render)(); return; }
+    dialog(`<div class="row sp" style="flex-wrap:nowrap;gap:8px"><h3 style="margin:0;flex:1">📥 Fotos sin fecha (${L.length})</h3><button class="ghost" data-close aria-label="Cerrar">✕</button></div>
+    <p class="sm sl" style="margin:0">Estas fotos no traían su fecha (capturas, WhatsApp, descargas…). Toca las que son del mismo día, elige la fecha y muévelas.</p>
+    <div class="fx-sin">${L.map((p, i) => `<button type="button" class="fx-t" data-si="${i}" aria-pressed="${selS.has(p.id)}" aria-label="Foto ${i + 1}${p.nm ? ' ' + esc(p.nm) : ''}"><img data-ph="${esc(p.id)}" alt=""></button>`).join('')}</div>
+    <p class="xs sl" style="margin:0">${selS.size ? `${selS.size} elegida${selS.size === 1 ? '' : 's'}` : 'Ninguna elegida'}</p>
+    <div class="row" style="gap:6px;flex-wrap:nowrap"><input type="date" id="fs-d" value="${esc(S.fxLast || '')}" aria-label="Día" style="flex:1"><button type="button" class="pri" id="fs-mv">📅 Mover</button></div>
+    <button type="button" class="ghost" id="fs-del" style="color:var(--r)">🗑 Quitar las elegidas</button>`, dl => {
+      dl.querySelector('.fx-sin').onclick = e => { const b = e.target.closest('[data-si]'); if (!b) return; const id = L[+b.dataset.si].id; selS.has(id) ? selS.delete(id) : selS.add(id); const dv = $('fs-d').value; draw(); $('fs-d').value = dv; };
+      $('fs-mv').onclick = () => { const nd = $('fs-d').value; if (!selS.size) return toast('Primero toca las fotos que quieres mover'); if (!/^\d{4}-\d{2}-\d{2}$/.test(nd)) return toast('Elige el día en la fecha'); const y2 = (FX()[nd] ??= { ph: [] }); y2.ph ??= []; const libre = FOTO_MAX - y2.ph.length; if (libre <= 0) return toast(`El ${dshort(nd)} ya tiene ${FOTO_MAX} fotos`); let k = 0; for (const p of SIN().filter(q => selS.has(q.id)).slice(0, libre)) { const { nm, ...rec } = p; y2.ph.push(rec); k++; selS.delete(p.id); } S.D.fotosSin = SIN().filter(q => !y2.ph.some(r => r.id === q.id)); S.fxLast = nd; save(); toast(`${k} foto${k === 1 ? '' : 's'} al ${dshort(nd)} ✓${selS.size ? ` · ese día ya llegó a ${FOTO_MAX}` : ''}`); draw(); };
+      $('fs-del').onclick = async () => { if (!selS.size) return toast('Primero toca las fotos que quieres quitar'); for (const id of selS) await delFoto(id); S.D.fotosSin = SIN().filter(q => !selS.has(q.id)); selS = new Set(); save(); toast('Quitadas de Dodo (siguen en tu galería)'); draw(); };
+    }, true); hydratePh($('dlg-in')); };
   draw();
 }
 function fotosView() {
@@ -505,7 +557,7 @@ function fotosView() {
   const dias = Array.from({ length: dim }, (_, i) => `${ym}-${pad(i + 1)}`), conF = dias.filter(d => FX()[d]?.ph?.length), hasta = dias.filter(d => d <= t0).length, nF = conF.reduce((s, d) => s + FX()[d].ph.length, 0);
   const resp = C().fotosResp?.[ym] || 0, falta = nF - resp;
   const hy = `${y - 1}-${t0.slice(5)}`, hace = ym === t0.slice(0, 7) && FX()[hy]?.ph?.length ? hy : null;
-  return `<div class="row sp" style="margin-bottom:8px"><button type="button" class="ghost" data-fxm="${prev}" aria-label="Mes anterior">◀</button><h2 style="margin:0">📸 ${cap(MESL[m - 1])} ${y}</h2><button type="button" class="ghost" data-fxm="${next}" aria-label="Mes siguiente">▶</button></div>
+  return `${sinAlert()}<div class="row sp" style="margin:8px 0"><button type="button" class="ghost" data-fxm="${prev}" aria-label="Mes anterior">◀</button><h2 style="margin:0">📸 ${cap(MESL[m - 1])} ${y}</h2><button type="button" class="ghost" data-fxm="${next}" aria-label="Mes siguiente">▶</button></div>
   <div class="kpis"><div class="hl">Días con fotos<b>${conF.length} de ${Math.max(hasta, conF.length) || dim}</b></div><div>Fotos del mes<b>${nF}</b><small>${falta > 0 ? `☁ ${falta} sin respaldar` : nF ? '☁ respaldadas ✓' : ''}</small></div></div>
   ${hace ? `<button type="button" class="card fx-hace" data-fxd="${hy}" style="margin-top:12px;width:100%;text-align:left"><b>✨ Hace un año, hoy</b>${collageHTML(FX()[hy].ph)}</button>` : ''}
   <div class="seg" style="margin-top:12px"><button type="button" data-fxv="cal" aria-pressed="${(S.fxv || 'cal') === 'cal'}">📅 Calendario</button><button type="button" data-fxv="dia" aria-pressed="${S.fxv === 'dia'}">📖 Diario</button></div>
@@ -520,7 +572,8 @@ function fotosView() {
     <details class="card"><summary style="cursor:pointer;font-weight:700">⚙️ Tamaño, prueba y respaldos</summary><div class="grid" style="gap:8px;margin-top:8px">
       <p class="xs sl" style="margin:0">Tamaño del collage impreso (el espacio donde pegas en tu agenda). Se imprimen 2 por hoja A4, solo las fotos; la fecha va chiquita afuera, para que la cortes.</p>
       <div class="f2"><label>Ancho (cm)<input id="fx-tw" inputmode="decimal" value="${fotoTam().w}"></label><label>Alto (cm)<input id="fx-th" inputmode="decimal" value="${fotoTam().h}"></label></div>
-      <button type="button" id="fx-tsave">Guardar tamaño</button><button type="button" id="fx-test">🧪 PDF de prueba (casi sin tinta)</button>
+      <label>Tu nombre para tus Recuerdos (✨ Wrapped)<input id="fx-nom" maxlength="30" value="${esc(C().miNombre || '')}" placeholder="Ej. Ana"></label>
+      <button type="button" id="fx-tsave">Guardar</button><button type="button" id="fx-test">🧪 PDF de prueba (casi sin tinta)</button>
       <label class="btn" for="fx-rest">📂 Cargar un respaldo de fotos</label><input type="file" accept=".json,application/json" id="fx-rest" hidden>
       <p class="xs sl" style="margin:0" id="fx-uso"></p></div></details>
   </div>
@@ -529,10 +582,10 @@ function fotosView() {
 async function fotosAfter() { hydratePh($('g-body')); try { const e = await navigator.storage?.estimate?.(); if (e && $('fx-uso')) $('fx-uso').textContent = `Dodo ocupa ${Math.round(e.usage / 1048576)} MB en tu iPhone.`; } catch { } }
 async function loadJsPDF() { if (window.jspdf) return; try { await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js'); } catch { await loadScript('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js'); } }
 async function collageCanvas(ph, T, test) {
-  const dpi = 250, px = c => Math.round(c / 2.54 * dpi), W = px(T.w), H = px(T.h), g = px(0.15), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, W, H); const cells = collageCells(test ? 5 : ph.length, W, H, g);
+  const dpi = 300, px = c => Math.round(c / 2.54 * dpi), W = px(T.w), H = px(T.h), g = px(0.15), cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, W, H); c.imageSmoothingQuality = 'high'; const cells = collageLayout(test ? [0.75, 1.33, 0.75, 0.75, 1.33] : fxArs(ph), W, H, g);
   if (test) { c.strokeStyle = '#bbb'; c.lineWidth = 3; cells.forEach(z => c.strokeRect(z.x + 2, z.y + 2, z.w - 4, z.h - 4)); c.fillStyle = '#fff'; c.fillRect(px(0.6), H / 2 - px(0.8), W - px(1.2), px(1.9)); c.fillStyle = '#888'; c.font = `${px(0.42)}px sans-serif`; c.textAlign = 'center'; c.fillText(`Prueba: debe medir ${T.w} × ${T.h} cm`, W / 2, H / 2); c.fillText('Ponla sobre tu agenda', W / 2, H / 2 + px(0.7)); return cv; }
-  for (let i = 0; i < ph.length; i++) { const z = cells[i], o = await kvGet('ph:' + ph[i].id); if (!o) continue; const b = await toBitmap(new Blob([await decBin(o)], { type: 'image/jpeg' })), bw = b.naturalWidth || b.width, bh = b.naturalHeight || b.height, s = Math.max(z.w / bw, z.h / bh), sw = z.w / s, sh = z.h / s; c.drawImage(b, (bw - sw) / 2, (bh - sh) / 2, sw, sh, z.x, z.y, z.w, z.h); b.close?.(); }
+  for (let i = 0; i < ph.length; i++) { const z = cells[i], o = await kvGet('ph:' + ph[i].id); if (!o) continue; const b = await toBitmap(new Blob([await decBin(o)], { type: 'image/jpeg' })), bw = b.naturalWidth || b.width, bh = b.naturalHeight || b.height, s = Math.min(z.w / bw, z.h / bh), dw = bw * s, dh = bh * s; c.drawImage(b, 0, 0, bw, bh, z.x + (z.w - dw) / 2, z.y + (z.h - dh) / 2, dw, dh); b.close?.(); }
   return cv;
 }
 async function fotosPDF(dias, name, test) {
@@ -543,7 +596,7 @@ async function fotosPDF(dias, name, test) {
   for (let k = 0; k < L.length; k++) {
     if (k && k % ys.length === 0) doc.addPage(); const y = ys[k % ys.length];
     toast(test ? 'Armando prueba…' : `Armando PDF… ${k + 1} de ${L.length}`);
-    const cv = await collageCanvas(test ? [] : FX()[L[k]].ph, T, test); doc.addImage(cv.toDataURL('image/jpeg', 0.9), 'JPEG', x0, y, W, H);
+    const cv = await collageCanvas(test ? [] : FX()[L[k]].ph, T, test); doc.addImage(cv.toDataURL('image/jpeg', 0.93), 'JPEG', x0, y, W, H);
     doc.setDrawColor(190); doc.setLineWidth(0.2); for (const [a, b] of [[x0, y], [x0 + W, y], [x0, y + H], [x0 + W, y + H]]) { doc.line(a - 4, b, a - 1.5, b); doc.line(a + 1.5, b, a + 4, b); doc.line(a, b - 4, a, b - 1.5); doc.line(a, b + 1.5, a, b + 4); }
     doc.setFontSize(7); doc.setTextColor(160); doc.text(test ? 'prueba' : fxLabel(L[k]), x0 + W + 2, y + 3);
     await new Promise(r => setTimeout(r, 0));
@@ -559,7 +612,8 @@ async function backupFotos(ym) {
   const dias = Object.fromEntries(Object.entries(FX()).filter(([d, x]) => d.startsWith(ym) && x.ph?.length)), ids = Object.values(dias).flatMap(x => x.ph.map(p => p.id));
   if (!ids.length) return toast('Ese mes no tiene fotos todavía');
   const items = []; for (const id of ids) for (const k of ['ph:', 'th:']) { const o = await kvGet(k + id); if (o) items.push({ k: k + id, iv: b64(o.iv), ct: b64(o.ct) }); }
-  await shareFile(new File([JSON.stringify({ dodoFotos: 1, ym, dias, items })], `Dodo_fotos_${ym}.json`, { type: 'application/json' }), 'Respaldo de fotos listo ✓', () => { (C().fotosResp ??= {})[ym] = ids.length; save(); render(); });
+  for (const p of SIN()) for (const k of ['ph:', 'th:']) { const o = await kvGet(k + p.id); if (o) items.push({ k: k + p.id, iv: b64(o.iv), ct: b64(o.ct) }); }
+  await shareFile(new File([JSON.stringify({ dodoFotos: 1, ym, dias, sin: SIN(), items })], `Dodo_fotos_${ym}.json`, { type: 'application/json' }), 'Respaldo de fotos listo ✓', () => { (C().fotosResp ??= {})[ym] = ids.length; save(); render(); });
 }
 async function restoreFotos(file) {
   let o; try { o = JSON.parse(await file.text()); } catch { return toast('Ese archivo no es un respaldo de fotos'); }
@@ -568,23 +622,25 @@ async function restoreFotos(file) {
   try { if (it[0]) await decBin(it[0].v); } catch { return toast('Ese respaldo es de otra Dodo (otra llave). Restaura primero tu respaldo de finanzas.'); }
   for (const z of it) await kvSet(z.k, z.v);
   let n = 0; for (const [d, x] of Object.entries(o.dias || {})) { const cur = FX()[d] ??= { ph: [] }; cur.ph ??= []; for (const p of x.ph || []) if (!cur.ph.some(q => q.id === p.id) && cur.ph.length < FOTO_MAX) { cur.ph.push(p); n++; } for (const k of ['f', 'an', 'lu']) if (!cur[k] && x[k]) cur[k] = x[k]; }
+  for (const p of o.sin || []) if (!SIN().some(q => q.id === p.id) && !Object.values(FX()).some(x => x.ph?.some(q => q.id === p.id))) SIN().push(p);
   (C().fotosResp ??= {})[o.ym] = Math.max(C().fotosResp[o.ym] || 0, Object.values(o.dias || {}).reduce((s, x) => s + (x.ph?.length || 0), 0));
   save(); renderMetas(); toast(`Listo ✓ ${Math.round(it.length / 2)} fotos de ${MESL[+o.ym.slice(5) - 1]} ${o.ym.slice(0, 4)} de vuelta en Dodo`);
 }
 function fotosClick(e) {
   const t = e.target;
   const fm = t.closest('[data-fxm]'); if (fm) { S.fxm = fm.dataset.fxm; renderMetas(); return true; }
+  if (t.closest('[data-fxsin]')) { fotosSin(renderMetas); return true; }
   const fv = t.closest('[data-fxv]'); if (fv) { S.fxv = fv.dataset.fxv; renderMetas(); return true; }
   const fo = t.closest('[data-fxmood]'); if (fo) { S.fxmood = fo.dataset.fxmood; const y0 = scrollY; renderMetas(); scrollTo(0, y0); return true; }
   const ws = t.closest('[data-story]'); if (ws) { openStory(ws.dataset.story); return true; }
   const fd = t.closest('[data-fxd]'); if (fd) { fotoDia(fd.dataset.fxd, renderMetas); return true; }
   const fp = t.closest('[data-fxpdf]'); if (fp) { fotosPDFmes(fp.dataset.fxpdf); return true; }
-  if (t.id === 'fx-tsave') { const w = num($('fx-tw').value), h = num($('fx-th').value); if (!(w >= 4 && w <= 19 && h >= 4 && h <= 27)) { toast('Revisa las medidas (en cm)'); return true; } C().fotoTam = { w, h }; save(); renderMetas(); toast('Tamaño guardado'); return true; }
+  if (t.id === 'fx-tsave') { const w = num($('fx-tw').value), h = num($('fx-th').value); if (!(w >= 4 && w <= 19 && h >= 4 && h <= 27)) { toast('Revisa las medidas (en cm)'); return true; } C().fotoTam = { w, h }; C().miNombre = $('fx-nom').value.trim(); save(); renderMetas(); toast('Guardado ✓'); return true; }
   if (t.id === 'fx-test') { fotosPDF([], 'Mi_dia_prueba.pdf', true); return true; }
   return false;
 }
 function fotosChange(e) {
-  if (e.target.id === 'fx-bulk') { const f = [...e.target.files]; if (!f.length) return true; addFotos(f, null).then(r => { renderMetas(); toast(`${r.n} fotos en ${r.dias.length} día${r.dias.length === 1 ? '' : 's'}${r.sin ? ` · ${r.sin} sin fecha → hoy` : ''}${r.llenos.length ? ` · ${r.llenos.length} día(s) ya tenían ${FOTO_MAX}` : ''}`); }); return true; }
+  if (e.target.id === 'fx-bulk') { const f = [...e.target.files]; if (!f.length) return true; addFotos(f, null).then(r => { renderMetas(); toast(`${r.n} fotos en ${r.dias.length} día${r.dias.length === 1 ? '' : 's'}${r.rep ? ` · ${r.rep} repetidas (no las agregué)` : ''}${r.sin ? ` · ${r.sin} sin fecha: te las dejo en «📥 Fotos sin fecha»` : ''}${r.llenos.length ? ` · ${r.llenos.length} día(s) ya tenían ${FOTO_MAX}` : ''}`); }); return true; }
   if (e.target.id === 'fx-rest') { const f = e.target.files[0]; if (f) restoreFotos(f); return true; }
   return false;
 }
@@ -600,27 +656,43 @@ function fxDias(pre) { return Object.entries(FX()).filter(([d, x]) => d.startsWi
 function gastoDia() { const g = {}; for (const m of S.D.movs) if (m._k.gc) g[m.f] = (g[m.f] || 0) + m._k.gc; return g; }
 function fxRacha(dias) { let best = 0, cur = 0, prev = null; for (const d of dias) { cur = prev && addDays(prev, 1) === d ? cur + 1 : 1; best = Math.max(best, cur); prev = d; } return best; }
 function fotoSlides(key) {
-  const año = key.length === 4, D = fxDias(key), conF = D.filter(([, x]) => x.ph?.length), nF = conF.reduce((s, [, x]) => s + x.ph.length, 0);
-  const tit = año ? `Tu ${key}` : `Tu ${MESL[+key.slice(5) - 1]}`;
-  if (!D.length) return [`<h2>${esc(cap(tit))} en fotos</h2><p>Todavía no hay días guardados aquí. 📸</p>`];
-  const mood = {}; for (const [, x] of D) if (x.an) mood[x.an] = (mood[x.an] || 0) + 1;
-  const MO = Object.entries(mood).sort((a, b) => b[1] - a[1]), nMood = MO.reduce((s, [, n]) => s + n, 0), mx = MO[0]?.[1] || 1;
-  const lug = {}; for (const [, x] of D) if (x.lu) { const k = x.lu.trim(); lug[k] = (lug[k] || 0) + 1; } const LU = Object.entries(lug).sort((a, b) => b[1] - a[1]).slice(0, 4);
-  const FR = D.filter(([, x]) => x.f); const feliz = D.filter(([, x]) => /🥳|😊/.test(x.an || '') && x.f); const pick = (feliz.length >= 3 ? feliz : FR).slice().sort((a, b) => (b[1].f.length) - (a[1].f.length)).slice(0, 3).sort((a, b) => a[0] < b[0] ? -1 : 1);
-  const portada = (D.filter(([, x]) => /🥳/.test(x.an || '') && x.ph?.length).concat(conF)).map(([, x]) => x.ph[0]).filter((p, i, A) => A.findIndex(q => q.id === p.id) === i).slice(0, 6);
-  const mos = ph => `<div class="wr-mos" style="grid-template-columns:repeat(${ph.length === 4 || ph.length === 2 ? 2 : 3},1fr)">${ph.map(p => `<img data-ph="${esc(p.id)}" alt="">`).join('')}</div>`;
+  const año = key.length === 4, y = key.slice(0, 4), D = fxDias(key), conF = D.filter(([, x]) => x.ph?.length), nF = conF.reduce((s, [, x]) => s + x.ph.length, 0);
+  const quien = (C().miNombre || '').trim(), periodo = año ? y : `${MESL[+key.slice(5) - 1]} ${y}`;
+  if (!conF.length) return [`<div data-sbg="paper" class="sbk"><h2 class="hw">Recuerdos de ${esc(periodo)}</h2><p class="hw2">Todavía no hay fotos aquí. 📸</p></div>`];
+  const happy = a => /🥳/.test(a || '') ? 4 : /😊/.test(a || '') ? 3 : a ? 1 : 0;
+  const sc = ([, x]) => (x.f ? 3 : 0) + happy(x.an) + Math.min(x.ph.length, 4) * .5 + (x.lu ? .5 : 0);
+  let mom;
+  if (año) { const per = {}; for (const e of conF) { const m = e[0].slice(5, 7); if (!per[m] || sc(e) > sc(per[m])) per[m] = e; } mom = Object.values(per).sort((a, b) => a[0] < b[0] ? -1 : 1); }
+  else mom = conF.slice().sort((a, b) => sc(b) - sc(a)).slice(0, 7).sort((a, b) => a[0] < b[0] ? -1 : 1);
+  const FRASES = ['los pequeños momentos hacen todo el año', 'capté la vibra perfecta justo aquí', 'el tipo de instante que te da calma', 'otro rincón brillante en el archivo del año', 'viviendo la vida a muy buen ritmo', 'algunas tomas para guardar', 'un día que vale la pena recordar'];
+  const BG = ['paper', 'lila', 'paper', 'amar', 'paper', 'azul'];
+  const img = (p, cl = '', st = '') => `<span class="pol ${cl}" style="${st}"><img data-ph="${esc(p.id)}" data-big alt=""></span>`;
+  const fecha = d => { const x = pd(d); return `<div class="dt"><span>${x.getDate()} ${esc(MES[x.getMonth()].toLowerCase())}</span><svg viewBox="0 0 200 60" preserveAspectRatio="none" aria-hidden="true"><path d="M30,12 C80,2 175,4 188,24 C198,42 140,56 80,54 C30,52 6,42 10,28 C13,18 30,10 60,8"/></svg></div>`; };
+  const fotos = ph => { const P = ph.slice(0, 4), n = P.length;
+    if (n === 1) return `<div class="pols n1">${img(P[0], '', '--r:-3deg')}</div>`;
+    if (n === 2) return `<div class="pols n2">${img(P[0], '', '--r:-6deg;left:4%;top:4%')}${img(P[1], '', '--r:5deg;right:4%;top:18%')}</div>`;
+    if (n === 3) return `<div class="pols n3">${img(P[0], '', '--r:-8deg;left:2%;top:10%')}${img(P[1], '', '--r:6deg;right:2%;top:2%')}${img(P[2], '', '--r:-2deg;left:24%;top:36%')}</div>`;
+    return `<div class="pols n4">${P.map((p, i) => img(p, '', `--r:${[-4, 3, 2, -3][i]}deg`)).join('')}</div>`; };
   const S2 = [];
-  S2.push(`<p class="sm">✨ Wrapped</p><h2>${esc(cap(tit))} en fotos</h2>${portada.length ? mos(portada) : ''}<div class="row" style="gap:18px"><div><div class="big" style="font-size:56px">${nF}</div><span class="sm">fotos</span></div><div><div class="big" style="font-size:56px">${conF.length}</div><span class="sm">días guardados</span></div></div>`);
-  if (MO.length) S2.push(`<h2>Así te sentiste</h2><div style="font-size:64px;line-height:1">${esc(moodE(MO[0][0]))}</div><p>Más días <b>${esc(MO[0][0].split(' ').slice(1).join(' ').toLowerCase())}</b> que ninguno: ${MO[0][1]} de ${nMood}.</p>${MO.map(([k, n]) => `<div class="row" style="gap:8px;align-items:center"><span style="width:28px;font-size:20px">${esc(moodE(k))}</span><span style="flex:1;height:12px;background:rgba(255,255,255,.15);border-radius:6px;overflow:hidden"><i style="display:block;height:100%;width:${n / mx * 100}%;background:${MOODCOL[moodE(k)] || '#ffd84a'};animation:grow 1s ease both"></i></span><b style="width:26px;text-align:right">${n}</b></div>`).join('')}`);
-  if (MO.length && !año) { const [y, m] = key.split('-').map(Number), dim = new Date(y, m, 0).getDate(), lead = (new Date(y, m - 1, 1).getDay() + 6) % 7; S2.push(`<h2>Tu mes, día por día</h2><div class="wr-cal">${'<span></span>'.repeat(lead)}${Array.from({ length: dim }, (_, i) => { const x = FX()[`${key}-${pad(i + 1)}`], e = moodE(x?.an); return `<span style="background:${e ? MOODCOL[e] : 'rgba(255,255,255,.08)'};color:${e ? '#101418' : 'rgba(255,255,255,.45)'}">${e || i + 1}</span>`; }).join('')}</div><p class="sm">Cada color es tu ánimo de ese día.</p>`); }
-  if (MO.length && año) { const ms = Array.from({ length: 12 }, (_, i) => { const L = fxDias(`${key}-${pad(i + 1)}`).filter(([, x]) => x.an), f = L.filter(([, x]) => /🥳|😊/.test(x.an)).length; return { i, n: L.length, p: L.length ? f / L.length : 0 }; }).filter(z => z.n); const best = ms.slice().sort((a, b) => b.p - a.p)[0]; if (best) S2.push(`<h2>Tu mes más feliz</h2><div class="big" style="font-size:48px">${esc(cap(MESL[best.i]))}</div><p>${Math.round(best.p * 100)}% de los días te sentiste 🥳 o 😊.</p><div class="sb">${ms.map(z => `<div><i style="height:${Math.max(4, z.p * 100)}%"></i><span class="sm" style="font-size:11px">${MES[z.i]}</span></div>`).join('')}</div>`); }
-  if (LU.length) S2.push(`<h2>Tus lugares</h2>${LU.map(([k, n], i) => `<div class="row sp" style="font-size:${i ? 18 : 26}px"><b>📍 ${esc(k)}</b><span>${n} día${n === 1 ? '' : 's'}</span></div>`).join('')}`);
-  if (pick.length) S2.push(`<h2>Lo que escribiste</h2>${pick.map(([d, x]) => `<div style="border-left:3px solid var(--y);padding-left:12px"><p style="font-size:19px;margin:0">«${esc(x.f)}»</p><span class="sm">${esc(moodE(x.an))} ${esc(dshort(d))}</span></div>`).join('')}`);
+  const cov = conF.flatMap(([, x]) => x.ph.slice(0, 1)).slice(0, 6);
+  S2.push(`<div data-sbg="paper" class="sbk cover"><h2 class="hw tit">Recuerdos<br>de ${esc(año ? y : MESL[+key.slice(5) - 1])}</h2><div class="pack"><i class="strip"></i><p class="hw2">Creados para<br><b>${esc(quien || 'ti')}</b></p><div class="grid6">${cov.map(p => `<img data-ph="${esc(p.id)}" alt="">`).join('')}</div><i class="cuerda h"></i><i class="cuerda v"></i></div><p class="hw2 rango">${año ? 'Ene → Dic' : esc(cap(MESL[+key.slice(5) - 1]))} · ${nF} fotos</p></div>`);
+  S2.push(`<div data-sbg="paper" class="sbk"><h2 class="hw" style="text-align:center">Hola${quien ? ',<br>' + esc(quien) : ' 👋'}</h2><div class="pols stack">${conF.slice(-3).map(([, x], i) => img(x.ph[0], '', `--r:${[-7, 5, -2][i]}deg;left:${[14, 26, 20][i]}%;top:${[2, 8, 14][i]}%`)).join('')}</div><p class="hw2 cap" data-type="Aquí tienes un resumen de momentos que importan."></p></div>`);
+  const pri = conF[0];
+  S2.push(`<div data-sbg="paper" class="sbk blurbg"><img class="bgimg" data-ph="${esc(pri[1].ph[0].id)}" data-big alt=""><h2 class="hw" style="text-align:center;position:relative">${año ? 'Así empezó el año.' : `Así empezó ${esc(MESL[+key.slice(5) - 1])}.`}</h2></div>`);
+  mom.forEach(([d, x], i) => S2.push(`<div data-sbg="${BG[i % BG.length]}" class="sbk mom">${fecha(d)}${fotos(x.ph)}<p class="hw2 cap" data-type="${esc(x.f || FRASES[i % FRASES.length])}"></p>${x.an || x.lu ? `<p class="hw2 meta">${esc(moodE(x.an))}${x.lu ? ' 📍 ' + esc(x.lu) : ''}</p>` : ''}</div>`));
+  const mood = {}; for (const [, x] of D) if (x.an) mood[x.an] = (mood[x.an] || 0) + 1;
+  const MO = Object.entries(mood).sort((a, b) => b[1] - a[1]), mx = MO[0]?.[1] || 1;
+  if (MO.length) S2.push(`<div data-sbg="paper" class="sbk"><h2 class="hw">Así te sentiste</h2><div style="font-size:64px;line-height:1">${esc(moodE(MO[0][0]))}</div><p class="hw2">más días <b>${esc(MO[0][0].split(' ').slice(1).join(' ').toLowerCase())}</b> que ninguno</p>${MO.map(([k, n]) => `<div class="row" style="gap:8px;align-items:center"><span style="width:28px;font-size:20px">${esc(moodE(k))}</span><span class="bar"><i style="width:${n / mx * 100}%;background:${MOODCOL[moodE(k)] || '#ffd84a'}"></i></span><b class="hw2" style="width:26px;text-align:right">${n}</b></div>`).join('')}</div>`);
+  if (MO.length && año) { const ms = Array.from({ length: 12 }, (_, i) => { const L = fxDias(`${y}-${pad(i + 1)}`).filter(([, x]) => x.an), f = L.filter(([, x]) => /🥳|😊/.test(x.an)).length; return { i, n: L.length, p: L.length ? f / L.length : 0 }; }).filter(z => z.n); const best = ms.slice().sort((a, b) => b.p - a.p)[0]; if (best && ms.length > 1) S2.push(`<div data-sbg="amar" class="sbk"><h2 class="hw">Tu mes más feliz</h2><div class="hw" style="font-size:56px">${esc(cap(MESL[best.i]))}</div><p class="hw2">${Math.round(best.p * 100)}% de los días te sentiste 🥳 o 😊</p></div>`); }
+  const lug = {}; for (const [, x] of D) if (x.lu) { const k = x.lu.trim(); lug[k] = (lug[k] || 0) + 1; } const LU = Object.entries(lug).sort((a, b) => b[1] - a[1]).slice(0, 4);
+  if (LU.length) S2.push(`<div data-sbg="azul" class="sbk"><h2 class="hw">Tus lugares</h2>${LU.map(([k, n], i) => `<div class="row sp hw2" style="font-size:${i ? 22 : 32}px"><b>📍 ${esc(k)}</b><span>${n} día${n === 1 ? '' : 's'}</span></div>`).join('')}</div>`);
   const g = gastoDia(), grp = {}; for (const [d, x] of D) if (x.an) { const e = moodE(x.an); (grp[e] ??= []).push(g[d] || 0); }
   const avg = Object.entries(grp).filter(([, a]) => a.length >= 2).map(([e, a]) => [e, a.reduce((s, v) => s + v, 0) / a.length]).sort((a, b) => b[1] - a[1]);
-  if (avg.length >= 2) S2.push(`<h2>Tu ánimo y tu plata</h2><p class="sm">Lo que gastaste en promedio, según cómo te sentías:</p>${avg.map(([e, v]) => `<div class="row sp" style="font-size:20px"><span>${esc(e)}</span><b>${esc(fmt0(v))}</b></div>`).join('')}<p>${avg[0][0] === '🥳' || avg[0][0] === '😊' ? 'Los días buenos se te va más la mano 😅' : `Los días ${esc(avg[0][0])} gastas más: ojo con el gasto emocional 👀`}</p>`);
-  const r = fxRacha(conF.map(([d]) => d)); if (r >= 3) S2.push(`<h2>Tu mejor racha</h2><div class="big">${r}</div><p>días seguidos guardando tus fotos 🔥</p>`);
-  S2.push(`<h2>${año ? '¡Qué año!' : '¡Qué mes!'}</h2>${mos(conF.slice(-6).map(([, x]) => x.ph[0]))}<p>Guárdalo: ☁ respalda tus fotos y 🖨️ imprímelas para tu agenda.</p><button class="pri" data-fxdiario="${key}" style="background:var(--y);color:#101418;border:0">📖 Ver tu diario</button>`);
+  if (avg.length >= 2) S2.push(`<div data-sbg="paper" class="sbk"><h2 class="hw">Tu ánimo y tu plata</h2><p class="hw2">lo que gastaste en promedio, según cómo te sentías:</p>${avg.map(([e, v]) => `<div class="row sp hw2" style="font-size:26px"><span>${esc(e)}</span><b>${esc(fmt0(v))}</b></div>`).join('')}<p class="hw2">${avg[0][0] === '🥳' || avg[0][0] === '😊' ? 'los días buenos se te va más la mano 😅' : `los días ${esc(avg[0][0])} gastas más: ojo con el gasto emocional 👀`}</p></div>`);
+  const r = fxRacha(conF.map(([d]) => d)); if (r >= 3) S2.push(`<div data-sbg="lila" class="sbk"><h2 class="hw">Tu mejor racha</h2><div class="hw" style="font-size:96px;line-height:1">${r}</div><p class="hw2">días seguidos guardando tus fotos 🔥</p></div>`);
+  const ult = conF[conF.length - 1];
+  S2.push(`<div data-sbg="paper" class="sbk mom">${fecha(ult[0])}${fotos(ult[1].ph.slice(0, 1))}<p class="hw2 cap" data-type="un último vistazo a los momentos ${año ? 'del año' : 'del mes'}"></p></div>`);
+  S2.push(`<div data-sbg="dark" class="sbk fin"><div class="sobre"><div class="carta"><i class="strip"></i><p>Y con esto cerramos ${año ? 'el ' + esc(y) : esc(MESL[+key.slice(5) - 1])}.<br>¡Vamos por más recuerdos!</p></div><div class="frente"></div></div><button class="pri" data-fxdiario="${key}" style="background:var(--y);color:#101418;border:0;margin-top:26px">📖 Ver tu diario</button></div>`);
   return S2;
 }
 function fxDiario(ym) {
@@ -1073,7 +1145,8 @@ function metasAho() {
   return h;
 }
 $('g-body').addEventListener('change', e => { fotosChange(e); });
-document.addEventListener('click', e => { const dz = e.target.closest('[data-fxdiario]'); if (dz) { const k = dz.dataset.fxdiario; S.fxv = 'dia'; S.fxm = k.length === 4 ? (k === today().slice(0, 4) ? today().slice(0, 7) : k + '-12') : k; S.g = 'fx'; clearTimeout(stT); $('story').style.display = 'none'; document.body.style.overflow = ''; if (location.hash === '#metas') renderMetas(); else location.hash = 'metas'; return; } });
+document.addEventListener('click', e => { if (e.target.closest('[data-fxsin2]')) fotosSin(); });
+document.addEventListener('click', e => { const dz = e.target.closest('[data-fxdiario]'); if (dz) { const k = dz.dataset.fxdiario; S.fxv = 'dia'; S.fxm = k.length === 4 ? (k === today().slice(0, 4) ? today().slice(0, 7) : k + '-12') : k; S.g = 'fx'; clearTimeout(stT); $('story').dataset.bg = ''; $('story').style.display = 'none'; document.body.style.overflow = ''; if (location.hash === '#metas') renderMetas(); else location.hash = 'metas'; return; } });
 document.addEventListener('click', e => { const h = e.target.closest('[data-fxhoy]'); if (h) return fotoDia(h.dataset.fxhoy); const b = e.target.closest('[data-fxbk]'); if (b) backupFotos(b.dataset.fxbk); });
 $('g-body').addEventListener('click', e => {
   const M = C().metas; const t = e.target;
@@ -1403,7 +1476,8 @@ let stRem = 7000, stStart = 0, stPaused = false, stHold = 0, stHeld = false;
 function drawStory() {
   clearTimeout(stT); const st = $('story'); stPaused = false; stRem = 7000;
   st.innerHTML = `<div class="prog">${SL.map((_, i) => `<i><b style="width:${i < si ? 100 : 0}%"></b></i>`).join('')}</div><button class="x" aria-label="Cerrar">✕</button><button class="pz" aria-label="Pausar" aria-pressed="false">⏸</button><span class="pzl" hidden>⏸ Pausado · toca ▶ para seguir</span><button class="tap" style="left:0" data-sv="-1" aria-label="Anterior"></button><button class="tap" style="right:0" data-sv="1" aria-label="Siguiente"></button><div class="slide">${SL[si]}</div>`;
-  st.querySelectorAll('[data-to]').forEach(countUp); hydratePh(st);
+  st.querySelectorAll('[data-to]').forEach(countUp); hydratePh(st); st.dataset.bg = st.querySelector('[data-sbg]')?.dataset.sbg || '';
+  st.querySelectorAll('[data-type]').forEach(el => { const t = el.dataset.type; let k = 0; el.textContent = ''; const tick = () => { if (!el.isConnected) return; el.textContent = t.slice(0, ++k); if (k < t.length) setTimeout(tick, 38); }; setTimeout(tick, 650); });
   stRun();
 }
 function stBar() { return $('story').querySelectorAll('.prog b')[si]; }
@@ -1418,7 +1492,7 @@ function stPause(on) {
 $('story').addEventListener('pointerdown', e => { if (e.target.closest('.x,.pz')) return; stHeld = false; clearTimeout(stHold); stHold = setTimeout(() => { stHeld = true; stPause(true); }, 220); });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => $('story').addEventListener(ev, () => { clearTimeout(stHold); if (stHeld && !$('story').querySelector('.pz[aria-pressed=true].fijo')) stPause(false); }));
 function stNext(d) { si += d; if (si < 0) si = 0; if (si >= SL.length) return stClose(); drawStory(); }
-function stClose() { clearTimeout(stT); $('story').style.display = 'none'; document.body.style.overflow = ''; render(); }
+function stClose() { clearTimeout(stT); $('story').dataset.bg = ''; $('story').style.display = 'none'; document.body.style.overflow = ''; render(); }
 $('story').addEventListener('click', e => { if (e.target.closest('.x')) return stClose(); const pz = e.target.closest('.pz'); if (pz) { const on = !stPaused; stPause(on); pz.classList.toggle('fijo', on); return; } if (stHeld) { stHeld = false; return; } const t = e.target.closest('[data-sv]'); if (t) { if (stPaused) { stPaused = false; } stNext(+t.dataset.sv); } if (e.target.closest('[data-go]')) stClose(); if (e.target.closest('[data-mood]')) clearTimeout(stT); });
 addEventListener('keydown', e => { if ($('story').style.display !== 'flex') return; if (e.key === 'ArrowRight') stNext(1); if (e.key === 'ArrowLeft') stNext(-1); if (e.key === 'Escape') stClose(); });
 document.addEventListener('click', e => { const s = e.target.closest('#v-hoy [data-story]'); if (s) openStory(s.dataset.story); });
@@ -1426,7 +1500,7 @@ document.addEventListener('click', e => { const s = e.target.closest('#v-hoy [da
 /* ---------- MÁS ---------- */
 function renderMas() {
   const c = C(), lb = S.D.meta?.lastBackup;
-  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v8.3 · 25 dic 2026</span></div><div class="menu">
+  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v8.8 · 26 dic 2026</span></div><div class="menu">
   <div class="card"><h3>☁ Respaldo</h3><p class="sm sl" style="margin:0">${lb ? 'Último: ' + esc(new Date(lb).toLocaleString('es-PE')) : 'Aún no respaldas.'} Se guarda un archivo cifrado con tu PIN. En el menú elige la app <b>OneDrive</b> → E.C.</p><button class="pri" id="x-bk">Respaldar ahora</button><button id="x-rs">Restaurar desde un respaldo</button><button class="ghost" id="x-patch">Cargar un complemento</button></div>
   <div class="card"><h3>📊 Excel</h3><p class="sm sl" style="margin:0">Descarga un Excel con el formato de tu Finanzas_Personales: Panel, Movimientos (mismas columnas), Gastos del mes, Resumen por año, Categorías, Comercios, Cuentas, Me deben, Diario, Presupuesto, Reglas y Config, con sus colores.</p><button class="pri" id="x-xl">Descargar Excel</button><button id="x-paste">Pegar filas desde Excel o del banco</button></div>
   <div class="card"><h3>🎉 Año nuevo</h3><p class="sm sl" style="margin:0">Cada diciembre: arma tu plan, presupuesto, Mi y Aprendizaje del año siguiente. Tu historia no se toca.</p>${(C().plan?.anio || 0) > yearNow() || ((C().plan?.anio || 0) === yearNow() && new Date().getMonth() < 11) ? `<button class="pri" disabled>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button><p class="xs sl" style="margin:0">Se activa el 1 de diciembre de ${C().plan?.anio || yearNow()}.</p>` : `<button class="pri" data-newyear>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button>`}</div>
