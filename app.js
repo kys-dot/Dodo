@@ -48,6 +48,7 @@ let idb;
 function db() { return idb ??= new Promise((ok, ko) => { const r = indexedDB.open('dodo', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); }); }
 async function kvGet(k) { const d = await db(); return new Promise((ok, ko) => { const r = d.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); }); }
 async function kvSet(k, v) { const d = await db(); return new Promise((ok, ko) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => ok(); t.onerror = () => ko(t.error); }); }
+async function kvDelPre(pre) { const d = await db(); return new Promise(ok => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').delete(IDBKeyRange.bound(pre, pre + '\uffff')); t.oncomplete = () => ok(); t.onerror = () => ok(); }); }
 async function kvDel(k) { const d = await db(); return new Promise(ok => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k); t.oncomplete = () => ok(); }); }
 
 /* ---------- estado ---------- */
@@ -404,7 +405,7 @@ function ingresosCard() {
 }
 const p0 = () => C().plan?.anio || '';
 /* ---------- 📸 MI DÍA (Photo x Day): fotos cifradas en IndexedDB ('ph:id' grande, 'th:id' miniatura); datos del día en S.D.fotos ---------- */
-const FOTO_MAX = 6;
+const FOTO_MAX = 10;
 const FX = () => (S.D.fotos ??= {});
 const SIN = () => (S.D.fotosSin ??= []);
 const fotoTam = () => ({ w: 11, h: 13, ...(C().fotoTam || {}) });
@@ -485,7 +486,7 @@ function collageLayout(ars, W, H, g) {
   const trees = (i, j) => { const k = i + ',' + j; if (memo[k]) return memo[k]; let out = [];
     if (i === j) out = [{ ar: ars[i], i }];
     else for (let m = i; m < j; m++) for (const A of trees(i, m)) for (const B of trees(m + 1, j)) { out.push({ ar: A.ar + B.ar, h: 1, A, B }); out.push({ ar: 1 / (1 / A.ar + 1 / B.ar), h: 0, A, B }); }
-    if (out.length > 1500) out = out.sort((p, q) => Math.abs(Math.log(p.ar)) - Math.abs(Math.log(q.ar))).slice(0, 1500);
+    const K = n <= 6 ? 1500 : 36; if (out.length > K) { out.sort((p, q) => p.ar - q.ar); const st = out.length / K; out = Array.from({ length: K }, (_, z) => out[Math.floor(z * st)]); }
     return memo[k] = out; };
   const place = (t, x, y, w, h, acc) => { if (t.i !== undefined) { acc.push({ i: t.i, x, y, w, h }); return; }
     if (t.h) { const wa = w * t.A.ar / (t.A.ar + t.B.ar); place(t.A, x, y, wa, h, acc); place(t.B, x + wa, y, w - wa, h, acc); }
@@ -512,7 +513,7 @@ function fotoDia(d, back) {
   const x = FX()[d] || { ph: [] }; x.ph ??= []; let sel = -1;
   const draw = () => { dialog(`<div class="row sp" style="flex-wrap:nowrap;gap:8px"><h3 style="margin:0;flex:1">📸 ${esc(cap(pd(d).toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' })))}${d.slice(0, 4) !== today().slice(0, 4) ? ' ' + d.slice(0, 4) : ''}</h3><button class="ghost" data-close aria-label="Cerrar">✕</button></div>
     <div class="row fx-nav" style="gap:6px;flex-wrap:nowrap"><button type="button" id="fx-prev" style="flex:1">◀ ${esc(dshort(addDays(d, -1)))}</button><button type="button" id="fx-sig" style="flex:1.3">⏭ Sin fotos</button><button type="button" id="fx-next" style="flex:1">${esc(dshort(addDays(d, 1)))} ▶</button></div>
-    ${x.ph.length ? collageHTML(x.ph) : `<label class="fx-big" for="fx-in">＋ Elegir fotos de este día<span>De 3 a 6, de tu galería o Archivos</span></label>`}
+    ${x.ph.length ? collageHTML(x.ph) : `<label class="fx-big" for="fx-in">＋ Elegir fotos de este día<span>Hasta 10, de tu galería o Archivos</span></label>`}
     <div class="fx-th">${x.ph.map((p, i) => `<button type="button" class="fx-t" data-fxi="${i}" aria-pressed="${sel === i}" aria-label="Foto ${i + 1}"><img data-ph="${esc(p.id)}" alt=""></button>`).join('')}${x.ph.length && x.ph.length < FOTO_MAX ? `<label class="fx-add" for="fx-in">＋<span>Fotos</span></label>` : ''}${x.ph.length < FOTO_MAX ? `<input type="file" accept="image/*" multiple id="fx-in" hidden>` : ''}</div>
     ${sel >= 0 ? `<div class="row" style="gap:6px"><button type="button" id="fx-l1" ${sel === 0 ? 'disabled' : ''}>◀ Antes</button><button type="button" id="fx-r1" ${sel === x.ph.length - 1 ? 'disabled' : ''}>Después ▶</button><button type="button" class="ghost" id="fx-del" style="color:var(--r)">🗑 Quitar</button></div><div class="row" style="gap:6px;flex-wrap:nowrap"><input type="date" id="fx-mvd" value="${d}" aria-label="Mover a otro día" style="flex:1"><button type="button" id="fx-mv">📅 Mover a ese día</button></div><button type="button" class="ghost" id="fx-tosin">📥 No es de este día (a «sin fecha»)</button>` : !x.ph.length ? '' : `<p class="xs sl" style="margin:0">${x.ph.length} de ${FOTO_MAX} fotos · toca una para moverla o quitarla. Así se verá impreso (solo las fotos).</p>`}
     <div><label for="fx-f">✍️ Frase del día</label><input id="fx-f" maxlength="160" value="${esc(x.f || '')}" placeholder="¿Qué pasó hoy?"></div>
@@ -611,9 +612,10 @@ async function fotosPDFmes(ym) {
 async function backupFotos(ym) {
   const dias = Object.fromEntries(Object.entries(FX()).filter(([d, x]) => d.startsWith(ym) && x.ph?.length)), ids = Object.values(dias).flatMap(x => x.ph.map(p => p.id));
   if (!ids.length) return toast('Ese mes no tiene fotos todavía');
-  const items = []; for (const id of ids) for (const k of ['ph:', 'th:']) { const o = await kvGet(k + id); if (o) items.push({ k: k + id, iv: b64(o.iv), ct: b64(o.ct) }); }
-  for (const p of SIN()) for (const k of ['ph:', 'th:']) { const o = await kvGet(k + p.id); if (o) items.push({ k: k + p.id, iv: b64(o.iv), ct: b64(o.ct) }); }
-  await shareFile(new File([JSON.stringify({ dodoFotos: 1, ym, dias, sin: SIN(), items })], `Dodo_fotos_${ym}.json`, { type: 'application/json' }), 'Respaldo de fotos listo ✓', () => { (C().fotosResp ??= {})[ym] = ids.length; save(); render(); });
+  const parts = [JSON.stringify({ dodoFotos: 1, ym, dias, sin: SIN() }).slice(0, -1) + ',"items":[']; let first = true, k2 = 0; const all = [...ids, ...SIN().map(p => p.id)];
+  for (const id of all) { toast(`Preparando respaldo… ${++k2} de ${all.length}`); for (const k of ['ph:', 'th:']) { const o = await kvGet(k + id); if (o) { parts.push((first ? '' : ',') + JSON.stringify({ k: k + id, iv: b64(o.iv), ct: b64(o.ct) })); first = false; } } }
+  parts.push(']}');
+  await shareFile(new File(parts, `Dodo_fotos_${ym}.json`, { type: 'application/json' }), 'Respaldo de fotos listo ✓', () => { (C().fotosResp ??= {})[ym] = ids.length; save(); render(); });
 }
 async function restoreFotos(file) {
   let o; try { o = JSON.parse(await file.text()); } catch { return toast('Ese archivo no es un respaldo de fotos'); }
@@ -647,7 +649,7 @@ function fotosChange(e) {
 function fotoHoyCard() {
   const t0 = today(), x = FX()[t0], hy = `${+t0.slice(0, 4) - 1}-${t0.slice(5)}`, h = FX()[hy];
   const ph = x?.ph || [];
-  return `<div class="card" style="margin-top:12px"><div class="row sp"><h3 style="margin:0">📸 Tu día</h3><button type="button" class="ghost" data-fxhoy="${t0}" style="min-height:36px;padding:2px 12px">${ph.length ? 'Editar' : '＋ Fotos'}</button></div>${ph.length ? `<div class="fx-strip" data-fxhoy="${t0}">${ph.map(p => `<img data-ph="${esc(p.id)}" alt="">`).join('')}</div>${x.f ? `<p class="sm" style="margin:6px 0 0">«${esc(x.f)}»</p>` : ''}` : '<p class="sm sl" style="margin:4px 0 0">Elige de 3 a 6 fotos de hoy para tu Photo x Day.</p>'}${h?.ph?.length ? `<button type="button" class="ghost" data-fxhoy="${hy}" style="margin-top:8px;width:100%">✨ Ver hace un año, hoy</button>` : ''}</div>`;
+  return `<div class="card" style="margin-top:12px"><div class="row sp"><h3 style="margin:0">📸 Tu día</h3><button type="button" class="ghost" data-fxhoy="${t0}" style="min-height:36px;padding:2px 12px">${ph.length ? 'Editar' : '＋ Fotos'}</button></div>${ph.length ? `<div class="fx-strip" data-fxhoy="${t0}">${ph.map(p => `<img data-ph="${esc(p.id)}" alt="">`).join('')}</div>${x.f ? `<p class="sm" style="margin:6px 0 0">«${esc(x.f)}»</p>` : ''}` : '<p class="sm sl" style="margin:4px 0 0">Elige hasta 10 fotos de hoy para tu Photo x Day.</p>'}${h?.ph?.length ? `<button type="button" class="ghost" data-fxhoy="${hy}" style="margin-top:8px;width:100%">✨ Ver hace un año, hoy</button>` : ''}</div>`;
 }
 /* ---------- ✨ WRAPPED de Mi día (mes 'f:AAAA-MM' o año 'f:AAAA') y 📖 Diario ---------- */
 const MOODCOL = { '🥳': '#ffd84a', '😊': '#4cc38a', '😐': '#9aa4b2', '😴': '#7f9cf5', '😟': '#f6ad55', '😤': '#f56565', '😢': '#5a67d8' };
@@ -1500,7 +1502,7 @@ document.addEventListener('click', e => { const s = e.target.closest('#v-hoy [da
 /* ---------- MÁS ---------- */
 function renderMas() {
   const c = C(), lb = S.D.meta?.lastBackup;
-  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v8.8 · 26 dic 2026</span></div><div class="menu">
+  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v8.9 · 26 dic 2026</span></div><div class="menu">
   <div class="card"><h3>☁ Respaldo</h3><p class="sm sl" style="margin:0">${lb ? 'Último: ' + esc(new Date(lb).toLocaleString('es-PE')) : 'Aún no respaldas.'} Se guarda un archivo cifrado con tu PIN. En el menú elige la app <b>OneDrive</b> → E.C.</p><button class="pri" id="x-bk">Respaldar ahora</button><button id="x-rs">Restaurar desde un respaldo</button><button class="ghost" id="x-patch">Cargar un complemento</button></div>
   <div class="card"><h3>📊 Excel</h3><p class="sm sl" style="margin:0">Descarga un Excel con el formato de tu Finanzas_Personales: Panel, Movimientos (mismas columnas), Gastos del mes, Resumen por año, Categorías, Comercios, Cuentas, Me deben, Diario, Presupuesto, Reglas y Config, con sus colores.</p><button class="pri" id="x-xl">Descargar Excel</button><button id="x-paste">Pegar filas desde Excel o del banco</button></div>
   <div class="card"><h3>🎉 Año nuevo</h3><p class="sm sl" style="margin:0">Cada diciembre: arma tu plan, presupuesto, Mi y Aprendizaje del año siguiente. Tu historia no se toca.</p>${(C().plan?.anio || 0) > yearNow() || ((C().plan?.anio || 0) === yearNow() && new Date().getMonth() < 11) ? `<button class="pri" disabled>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button><p class="xs sl" style="margin:0">Se activa el 1 de diciembre de ${C().plan?.anio || yearNow()}.</p>` : `<button class="pri" data-newyear>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button>`}</div>
@@ -1548,7 +1550,7 @@ $('x-body').addEventListener('click', async e => {
   if (id === 'x-parsave') { c.hormiga = num($('x-hor').value) || 30; c.ahorroAnterior = num($('x-aa').value) || 0; if (/^\d{4}-\d{2}$/.test($('x-sd').value)) c.sobresDesde = $('x-sd').value; return changed(true); }
   if (id === 'x-lock') return lock();
   if (id === 'x-pin') return changePin();
-  if (id === 'x-wipe') return ask('¿Borrar todo de este iPhone?', 'Se borran tus movimientos, reglas y ajustes de este iPhone. Tus respaldos en OneDrive no se tocan.', 'Sí, borrar todo', async () => { await kvDel('vault'); lock(); });
+  if (id === 'x-wipe') return ask('¿Borrar todo de este iPhone?', 'Se borran tus movimientos, reglas, ajustes y fotos de Mi día de este iPhone. Tus respaldos en OneDrive no se tocan.', 'Sí, borrar todo', async () => { await kvDel('vault'); await kvDelPre('ph:'); await kvDelPre('th:'); lock(); });
 });
 function changePin() {
   dialog(`<h3>Cambiar PIN</h3>${pinInput('cp1', 'PIN nuevo (6 números)')}${pinInput('cp2', 'Repítelo')}<div class="row"><button class="pri" id="cp-ok">Cambiar</button><button data-close>Cancelar</button></div><p class="xs sl">Tus respaldos anteriores siguen abriendo con el PIN de cuando se hicieron.</p>`, d => {
