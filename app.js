@@ -185,13 +185,23 @@ function sobresAll(ym = today().slice(0, 7)) {
   const desde = sobDesde(), res = new Map(); if (ym < desde) return res;
   const months = monthsBetween(desde, ym), g = new Map(), aj = C().sobresAj || [], y = ym.slice(0, 4);
   for (const m of S.D.movs) { const k = m._k; if (!k.gc || k.ym < desde || k.ym > ym) continue; const key = k.sub + '|' + k.ym; g.set(key, (g.get(key) || 0) + k.gc); }
-  for (const sb of C().subs) { if (sb.t !== 'Gasto' || !isSobre(sb.s)) continue; let bal = 0; const hist = [], cierres = {};
-    for (const mo of months) { if (mo.endsWith('-01') && mo !== desde) { cierres[+mo.slice(0, 4) - 1] = bal; bal = 0; }
-      const p = presSub(sb.s, mo), gg = g.get(sb.s + '|' + mo) || 0, a = aj.filter(x => x.s === sb.s && x.f.slice(0, 7) === mo).reduce((t, x) => t + x.m, 0), carry = bal; bal = r2(bal + p + a - gg); hist.push({ ym: mo, p, g: gg, a, carry, s: bal }); }
-    if (!hist.some(h => h.p || h.g || h.a)) continue; const L = hist.at(-1), avail = Math.max(0, L.carry + L.p + L.a);
+  // La plata es una sola: si en un mes te pasas en categorías SIN sobre (y no lo compensas con otras sin sobre),
+  // ese exceso se pagó con lo que ibas juntando en tus sobres → se les descuenta (en proporción) y queda anotado como «cubrió».
+  const SB = C().subs.filter(sb => sb.t === 'Gasto' && isSobre(sb.s)), sbSet = new Set(SB.map(x => x.s)), st = new Map(SB.map(sb => [sb.s, { bal: 0, hist: [], cierres: {} }]));
+  const noSob = C().subs.filter(sb => sb.t === 'Gasto' && !sbSet.has(sb.s)).map(x => x.s), gBy = new Map();
+  for (const [key, v] of g) { const [sub, mo] = key.split('|'); if (!sbSet.has(sub)) gBy.set(mo, (gBy.get(mo) || 0) + v); }
+  for (const mo of months) {
+    for (const sb of SB) { const o = st.get(sb.s); if (mo.endsWith('-01') && mo !== desde) { o.cierres[+mo.slice(0, 4) - 1] = o.bal; o.bal = 0; }
+      const p = presSub(sb.s, mo), gg = g.get(sb.s + '|' + mo) || 0, a = aj.filter(x => x.s === sb.s && x.f.slice(0, 7) === mo).reduce((t, x) => t + x.m, 0), carry = o.bal; o.bal = r2(o.bal + p + a - gg); o.hist.push({ ym: mo, p, g: gg, a, carry, s: o.bal, cub: 0 }); }
+    const N = noSob.reduce((t, x) => t + presSub(x, mo), 0) - (gBy.get(mo) || 0);
+    if (N < -0.5) { const pos = SB.map(sb => st.get(sb.s)).filter(o => o.bal > 0.004), tot = pos.reduce((t, o) => t + o.bal, 0), take = Math.min(-N, tot);
+      for (const o of pos) { const c = r2(take * o.bal / tot), h = o.hist.at(-1); o.bal = r2(o.bal - c); h.cub = c; h.s = o.bal; } }
+  }
+  for (const sb of SB) { const { hist, cierres } = st.get(sb.s);
+    if (!hist.some(h => h.p || h.g || h.a)) continue; const L = hist.at(-1), avail = Math.max(0, L.carry + L.p + L.a - L.cub);
     let fut = 0; for (let mm = +ym.slice(5) + 1; mm <= 12; mm++) fut += presSub(sb.s, `${y}-${pad(mm)}`);
-    const cap = Math.max(0, L.carry + L.p + L.a + fut);
-    res.set(sb.s, { s: sb.s, c: sb.c, hist, cierres, carry: L.carry, p: L.p, g: L.g, a: L.a, avail, fut, saldo: L.s, adelanto: Math.max(0, -L.s), over: Math.max(0, L.g - cap), yover: Math.max(0, -(L.s + fut)) }); }
+    const cap = Math.max(0, L.carry + L.p + L.a - L.cub + fut);
+    res.set(sb.s, { s: sb.s, c: sb.c, hist, cierres, carry: L.carry, p: L.p, g: L.g, a: L.a, cub: L.cub, avail, fut, saldo: L.s, adelanto: Math.max(0, -L.s), over: Math.max(0, L.g - cap), yover: Math.max(0, -(L.s + fut)) }); }
   return res;
 }
 function topeDia(ym) { let t = 0, any = false; for (const s of C().subs) if (s.t === 'Gasto') { const p = presSub(s.s, ym); if (!isSobreAt(s.s, ym)) t += p; else if (p) any = true; } return t || (any ? 0 : presMonth(ym)); }
@@ -297,7 +307,7 @@ function renderHoy(nav) {
   const nx = nextAgenda(); if (nx) al.push(`<a class="alert" href="#analisis" data-go="analisis:age">📌 ${esc(dshort(nx.f))}: ${esc(nx.q.slice(0, 60))}${nx.m ? ` <b class="num">${esc(fmt0(nx.m))}</b>` : ''}</a>`);
   { const y = +today().slice(0, 4), mo = +today().slice(5, 7), dm = +today().slice(8, 10); if (((mo === 5) || (mo === 6 && dm <= 15)) && !utilDe(y) && !C().utilNo?.[y]) al.push(`<div class="alert" style="background:#ecfdf5;color:#101418">💰 ¿Ya te llegaron tus utilidades ${y - 1} (OVOSUR, Manpower…)?<div class="row" style="gap:8px;margin-top:8px"><button type="button" class="pri" data-util="${y}" style="flex:1">Sí, anotarlas</button><button type="button" class="ghost" data-utilno="${y}" style="flex:1">No me tocó</button></div></div>`); }
   al.push(ingresosCard());
-  { const nS = SIN().length; if (nS) al.push(`<button type="button" class="alert" data-fxsin2 style="width:100%;text-align:left">📥 Tienes <b>${nS} foto${nS === 1 ? '' : 's'} sin fecha</b> en Mi día · toca para ubicarlas</button>`); }
+  { const nS = SIN().length; if (nS) al.push(`<button type="button" class="alert" data-fxsin2 style="width:100%;text-align:left">${sinTxt()} en Mi día · toca para ubicarlas</button>`); }
   al.push(fotoHoyCard());
   { const t0 = today(), pm = ymd(new Date(+t0.slice(0, 4), +t0.slice(5, 7) - 2, 1)).slice(0, 7), nP = Object.entries(FX()).filter(([d]) => d.startsWith(pm)).reduce((s2, [, x]) => s2 + (x.ph?.length || 0), 0); if (+t0.slice(8) <= 15 && nP > (C().fotosResp?.[pm] || 0)) al.push(`<button type="button" class="alert" data-fxbk="${pm}" style="width:100%;text-align:left">☁ Respalda tus fotos de ${MESL[+pm.slice(5) - 1]} (${nP - (C().fotosResp?.[pm] || 0)} sin respaldo) · tocar</button>`); }
   al.push(last7Card());
@@ -406,7 +416,9 @@ function ingresosCard() {
 }
 const p0 = () => C().plan?.anio || '';
 /* ---------- 📸 MI DÍA (Photo x Day): fotos cifradas en IndexedDB ('ph:id' grande, 'th:id' miniatura); datos del día en S.D.fotos ---------- */
-const FOTO_MAX = 10;
+const FOTO_MAX = 15;
+const ESP = d => SIN().filter(p => p.fd === d), soloSin = () => SIN().filter(p => !p.fd);
+function sinTxt() { const a = soloSin().length, b = SIN().length - a; return [a ? `📥 <b>${a} foto${a === 1 ? '' : 's'} sin fecha</b>` : '', b ? `⏳ <b>${b} esperan lugar</b> en un día lleno` : ''].filter(Boolean).join(' · '); }
 const FX = () => (S.D.fotos ??= {});
 const SIN = () => (S.D.fotosSin ??= []);
 const fotoTam = () => ({ w: 11, h: 13, ...(C().fotoTam || {}) });
@@ -459,7 +471,7 @@ async function huellas() {
 }
 async function addFotos(files, day) {
   navigator.storage?.persist?.().catch(() => { });
-  let n = 0, sin = 0, rep = 0; const dias = new Set(), llenos = new Set(); const t0 = today();
+  let n = 0, sin = 0, rep = 0, esp = 0; const dias = new Set(), llenos = new Set(); const t0 = today();
   toast('Revisando fotos repetidas…'); const hs = await huellas();
   for (const [i, f] of [...files].entries()) {
     if (!/^image\//.test(f.type) && !/\.(jpe?g|png|heic|heif|webp|gif)$/i.test(f.name)) continue;
@@ -468,14 +480,14 @@ async function addFotos(files, day) {
       const bmp = await toBitmap(f), th = await shrinkBmp(bmp, 360, 0.72), tb = await th.b.arrayBuffer(), h = await hashBuf(tb);
       if (hs.has(h)) { rep++; bmp.close?.(); continue; }
       let d = day; if (!d) { d = await fileDate(f); if (d && d > t0) d = null; }
-      const x = d ? (FX()[d] ??= { ph: [] }) : null; if (x) { x.ph ??= []; if (x.ph.length >= FOTO_MAX) { llenos.add(d); bmp.close?.(); continue; } }
+      const x = d ? (FX()[d] ??= { ph: [] }) : null; if (x) x.ph ??= [];
       const big = await shrinkBmp(bmp, 1800, 0.88); bmp.close?.();
       const id = uid(); await kvSet('ph:' + id, await encBin(await big.b.arrayBuffer())); await kvSet('th:' + id, await encBin(tb));
       const rec = { id, w: big.w, h: big.h, hh: h }; hs.add(h);
-      if (x) { x.ph.push(rec); n++; dias.add(d); } else { SIN().push({ ...rec, nm: (f.name || '').slice(0, 40) }); sin++; }
+      if (x && x.ph.length < FOTO_MAX) { x.ph.push(rec); n++; dias.add(d); } else if (x) { SIN().push({ ...rec, nm: (f.name || '').slice(0, 40), fd: d }); esp++; llenos.add(d); } else { SIN().push({ ...rec, nm: (f.name || '').slice(0, 40) }); sin++; }
     } catch { toast('Una foto no se pudo leer'); }
   }
-  save(); return { n, sin, rep, dias: [...dias].sort(), llenos: [...llenos] };
+  save(); return { n, sin, rep, esp, dias: [...dias].sort(), llenos: [...llenos] };
 }
 async function delFoto(id) { for (const k of ['ph:', 'th:']) { await kvDel(k + id); const u = phURL.get(k + id); if (u) { URL.revokeObjectURL(u); phURL.delete(k + id); } } }
 /* collage: 1 foto = toda la página; si no, 2 columnas (la 1.ª con la mitad redondeada hacia arriba), como en tu agenda */
@@ -492,11 +504,15 @@ function collageLayout(ars, W, H, g) {
   const place = (t, x, y, w, h, acc) => { if (t.i !== undefined) { acc.push({ i: t.i, x, y, w, h }); return; }
     if (t.h) { const wa = w * t.A.ar / (t.A.ar + t.B.ar); place(t.A, x, y, wa, h, acc); place(t.B, x + wa, y, w - wa, h, acc); }
     else { const ha = h * (1 / t.A.ar) / (1 / t.A.ar + 1 / t.B.ar); place(t.A, x, y, w, ha, acc); place(t.B, x, y + ha, w, h - ha, acc); } };
+  // con muchas fotos, también prueba filas (o columnas) parejas, como un álbum: así ninguna queda diminuta
+  const extra = []; if (n >= 7) { const leaf = i => ({ ar: ars[i], i }), join = (L, hz) => L.reduce((A, B) => ({ ar: hz ? A.ar + B.ar : 1 / (1 / A.ar + 1 / B.ar), h: hz ? 1 : 0, A, B }));
+    for (let r = 2; r <= Math.min(6, n - 1); r++) { const grp = []; let k = 0; for (let q = 0; q < r; q++) { const c = Math.floor(n / r) + (q < n % r ? 1 : 0); grp.push(Array.from({ length: c }, () => leaf(k++))); }
+      extra.push(join(grp.map(G => join(G, 1)), 0), join(grp.map(G => join(G, 0)), 1)); } }
   let best = null;
-  for (const t of trees(0, n - 1)) {
+  for (const t of [...trees(0, n - 1), ...extra]) {
     const fw = t.ar > W / H ? W : H * t.ar, fh = fw / t.ar, acc = []; place(t, 0, 0, fw, fh, acc);
     const areas = acc.map(c => c.w * c.h), mean = areas.reduce((u, v) => u + v, 0) / n, cov = fw * fh / (W * H);
-    const score = cov + 0.25 * Math.min(1, Math.min(...areas) / mean / 0.5);
+    const score = cov + (n >= 11 ? 0.5 : 0.25) * Math.min(1, Math.min(...areas) / mean / 0.5);
     if (!best || score > best.score + 1e-9) best = { score, acc, fw, fh };
   }
   const ox = (W - best.fw) / 2, oy = (H - best.fh) / 2, out = [];
@@ -511,11 +527,12 @@ function collageHTML(ph) {
 }
 const fxLabel = d => { const x = pd(d); return pad(x.getDate()) + '-' + MES[x.getMonth()].toLowerCase() + '-' + String(x.getFullYear()).slice(2); };
 function fotoDia(d, back) {
-  const x = FX()[d] || { ph: [] }; x.ph ??= []; let sel = -1;
+  const x = FX()[d] || { ph: [] }; x.ph ??= []; let sel = -1, ws = -1;
   const draw = () => { dialog(`<div class="row sp" style="flex-wrap:nowrap;gap:8px"><h3 style="margin:0;flex:1">📸 ${esc(cap(pd(d).toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' })))}${d.slice(0, 4) !== today().slice(0, 4) ? ' ' + d.slice(0, 4) : ''}</h3><button class="ghost" data-close aria-label="Cerrar">✕</button></div>
     <div class="row fx-nav" style="gap:6px;flex-wrap:nowrap"><button type="button" id="fx-prev" style="flex:1">◀ ${esc(dshort(addDays(d, -1)))}</button><button type="button" id="fx-sig" style="flex:1.3">⏭ Sin fotos</button><button type="button" id="fx-next" style="flex:1">${esc(dshort(addDays(d, 1)))} ▶</button></div>
-    ${x.ph.length ? collageHTML(x.ph) : `<label class="fx-big" for="fx-in">＋ Elegir fotos de este día<span>Hasta 10, de tu galería o Archivos</span></label>`}
+    ${x.ph.length ? collageHTML(x.ph) : `<label class="fx-big" for="fx-in">＋ Elegir fotos de este día<span>Hasta ${FOTO_MAX}, de tu galería o Archivos</span></label>`}
     <div class="fx-th">${x.ph.map((p, i) => `<button type="button" class="fx-t" data-fxi="${i}" aria-pressed="${sel === i}" aria-label="Foto ${i + 1}"><img data-ph="${esc(p.id)}" alt=""></button>`).join('')}${x.ph.length && x.ph.length < FOTO_MAX ? `<label class="fx-add" for="fx-in">＋<span>Fotos</span></label>` : ''}${x.ph.length < FOTO_MAX ? `<input type="file" accept="image/*" multiple id="fx-in" hidden>` : ''}</div>
+    ${(() => { const W = ESP(d); if (!W.length) return ''; if (ws >= W.length) ws = -1; return `<div style="padding:10px;border-radius:12px;background:color-mix(in srgb,var(--y) 18%,var(--cd))"><p class="sm" style="margin:0 0 6px"><b>⏳ Esperan lugar (${W.length})</b> <span class="xs sl">· son de este día, pero ya estaba lleno</span></p><div class="fx-th fx-wth">${W.map((p, i) => `<button type="button" class="fx-t" data-fw="${i}" aria-pressed="${ws === i}" aria-label="Foto en espera ${i + 1}"><img data-ph="${esc(p.id)}" alt=""></button>`).join('')}</div>${ws < 0 ? `<p class="xs sl" style="margin:6px 0 0">Toca una para ponerla en el día o cambiarla por otra.</p>` : x.ph.length < FOTO_MAX ? `<div class="row" style="gap:6px;margin-top:6px"><button type="button" class="pri" id="fx-wput">＋ Ponerla en el día</button><button type="button" class="ghost" id="fx-wdel" style="color:var(--r)">🗑 No la quiero</button></div>` : `<p class="sm" style="margin:6px 0 0">👆 Ahora toca <b>arriba</b> la foto del día que quieres sacar: se cambian de lugar (la que sacas queda aquí esperando).</p><button type="button" class="ghost" id="fx-wdel" style="color:var(--r);margin-top:6px">🗑 No la quiero</button>`}</div>`; })()}
     ${sel >= 0 ? `<div class="row" style="gap:6px"><button type="button" id="fx-l1" ${sel === 0 ? 'disabled' : ''}>◀ Antes</button><button type="button" id="fx-r1" ${sel === x.ph.length - 1 ? 'disabled' : ''}>Después ▶</button><button type="button" class="ghost" id="fx-del" style="color:var(--r)">🗑 Quitar</button></div><div class="row" style="gap:6px;flex-wrap:nowrap"><input type="date" id="fx-mvd" value="${d}" aria-label="Mover a otro día" style="flex:1"><button type="button" id="fx-mv">📅 Mover a ese día</button></div><button type="button" class="ghost" id="fx-tosin">📥 No es de este día (a «sin fecha»)</button>` : !x.ph.length ? '' : `<p class="xs sl" style="margin:0">${x.ph.length} de ${FOTO_MAX} fotos · toca una para moverla o quitarla. Así se verá impreso (solo las fotos).</p>`}
     <div><label for="fx-f">✍️ Frase del día</label><input id="fx-f" maxlength="160" value="${esc(x.f || '')}" placeholder="¿Qué pasó hoy?"></div>
     <div><label>Ánimo</label><div class="moodrow" id="fx-m">${MOODS.map(m => `<button type="button" data-m="${esc(m)}" aria-pressed="${x.an === m}">${esc(m)}</button>`).join('')}</div></div>
@@ -527,28 +544,36 @@ function fotoDia(d, back) {
     $('fx-prev').onclick = () => ir(addDays(d, -1)); $('fx-next').onclick = () => ir(addDays(d, 1));
     $('fx-sig').onclick = () => { let nd = addDays(d, 1); for (let i = 0; i < 400 && FX()[nd]?.ph?.length; i++) nd = addDays(nd, 1); ir(nd); };
     $('fx-m').onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; x.an = x.an === b.dataset.m ? '' : b.dataset.m; $('fx-m').querySelectorAll('button').forEach(z => z.setAttribute('aria-pressed', z.dataset.m === x.an)); };
-    dl.querySelector('.fx-th').onclick = e => { const b = e.target.closest('[data-fxi]'); if (!b) return; keep(); sel = sel === +b.dataset.fxi ? -1 : +b.dataset.fxi; draw(); };
+    dl.querySelector('.fx-th').onclick = e => { const b = e.target.closest('[data-fxi]'); if (!b) return; keep(); const i = +b.dataset.fxi;
+      if (ws >= 0) { const w = ESP(d)[ws]; if (w) { const { nm, fd, ...rec } = w; const [old] = x.ph.splice(i, 1, rec); S.D.fotosSin = SIN().filter(q => q.id !== w.id); SIN().push({ ...old, fd: d }); ws = -1; sel = -1; commit(); draw(); return toast('Cambiadas ✓ · la que sacaste quedó esperando aquí'); } }
+      sel = sel === i ? -1 : i; draw(); };
+    const wth = dl.querySelector('.fx-wth'); if (wth) wth.onclick = e => { const b = e.target.closest('[data-fw]'); if (!b) return; keep(); ws = ws === +b.dataset.fw ? -1 : +b.dataset.fw; sel = -1; draw(); };
+    if ($('fx-wput')) $('fx-wput').onclick = () => { const w = ESP(d)[ws]; if (!w || x.ph.length >= FOTO_MAX) return; keep(); const { nm, fd, ...rec } = w; x.ph.push(rec); S.D.fotosSin = SIN().filter(q => q.id !== w.id); ws = -1; commit(); draw(); toast('Foto puesta en el día ✓'); };
+    if ($('fx-wdel')) $('fx-wdel').onclick = async () => { const w = ESP(d)[ws]; if (!w) return; keep(); S.D.fotosSin = SIN().filter(q => q.id !== w.id); await delFoto(w.id); ws = -1; commit(); draw(); toast('Quitada de Dodo (sigue en tu galería)'); };
     const mv = k => { keep(); const [p] = x.ph.splice(sel, 1); x.ph.splice(sel + k, 0, p); sel += k; FX()[d] = x; save(); draw(); };
-    if ($('fx-mv')) $('fx-mv').onclick = () => { const nd = $('fx-mvd').value; if (!/^\d{4}-\d{2}-\d{2}$/.test(nd) || nd === d) return toast('Primero toca la fecha y elige el día al que va la foto'); const y2 = (FX()[nd] ??= { ph: [] }); y2.ph ??= []; if (y2.ph.length >= FOTO_MAX) return toast(`El ${dshort(nd)} ya tiene ${FOTO_MAX} fotos: quita una de ese día primero`); keep(); const [p] = x.ph.splice(sel, 1); y2.ph.push(p); sel = -1; commit(); draw(); toast(`Foto movida al ${dshort(nd)} ✓`); };
+    if ($('fx-mv')) $('fx-mv').onclick = () => { const nd = $('fx-mvd').value; if (!/^\d{4}-\d{2}-\d{2}$/.test(nd) || nd === d) return toast('Primero toca la fecha y elige el día al que va la foto'); const y2 = (FX()[nd] ??= { ph: [] }); y2.ph ??= []; keep(); const [p] = x.ph.splice(sel, 1); const full = y2.ph.length >= FOTO_MAX; if (full) SIN().push({ ...p, fd: nd }); else y2.ph.push(p); sel = -1; commit(); draw(); toast(full ? `El ${dshort(nd)} estaba lleno: la foto quedó ⏳ esperando lugar en ese día` : `Foto movida al ${dshort(nd)} ✓`); };
     if ($('fx-tosin')) $('fx-tosin').onclick = () => { keep(); const [p] = x.ph.splice(sel, 1); SIN().push(p); sel = -1; commit(); draw(); toast('Foto pasada a «📥 Fotos sin fecha»'); };
     if ($('fx-l1')) { $('fx-l1').onclick = () => mv(-1); $('fx-r1').onclick = () => mv(1); $('fx-del').onclick = async () => { keep(); const [p] = x.ph.splice(sel, 1); sel = -1; await delFoto(p.id); commit(); draw(); toast('Foto quitada de Dodo (sigue en tu galería)'); }; }
-    if ($('fx-in')) $('fx-in').onchange = async e => { keep(); FX()[d] = x; const files = [...e.target.files]; if (!files.length) return; const libre = FOTO_MAX - x.ph.length; const r = await addFotos(files.slice(0, libre), d); sel = -1; draw(); toast((files.length > libre ? `Agregué ${r.n}; el máximo es ${FOTO_MAX} por día` : `${r.n} foto${r.n === 1 ? '' : 's'} lista${r.n === 1 ? '' : 's'} ✓`) + (r.rep ? ` · ${r.rep} repetida${r.rep === 1 ? '' : 's'}, no la${r.rep === 1 ? '' : 's'} agregué` : '')); };
+    if ($('fx-in')) $('fx-in').onchange = async e => { keep(); FX()[d] = x; const files = [...e.target.files]; if (!files.length) return; const r = await addFotos(files, d); sel = -1; ws = -1; draw(); toast(`${r.n} foto${r.n === 1 ? '' : 's'} lista${r.n === 1 ? '' : 's'} ✓` + (r.esp ? ` · ${r.esp} no entraron (máx. ${FOTO_MAX}): quedaron ⏳ esperando aquí abajo` : '') + (r.rep ? ` · ${r.rep} repetida${r.rep === 1 ? '' : 's'}, no la${r.rep === 1 ? '' : 's'} agregué` : '')); };
     $('fx-ok').onclick = () => { commit(); dl.close(); toast('Día guardado ✓'); (back || render)(); };
   }, true); hydratePh($('dlg-in')); };
   draw();
 }
-function sinAlert() { const n = SIN().length; return n ? `<button type="button" class="alert" data-fxsin style="width:100%;text-align:left;margin-top:10px;background:#fff4d6;color:#101418">📥 Tienes <b>${n} foto${n === 1 ? '' : 's'} sin fecha</b> · toca para ubicarlas en su día</button>` : ''; }
+function sinAlert() { const n = SIN().length; return n ? `<button type="button" class="alert" data-fxsin style="width:100%;text-align:left;margin-top:10px;background:#fff4d6;color:#101418">${sinTxt()} · toca para ubicarlas</button>` : ''; }
 function fotosSin(back) {
   let selS = new Set();
-  const draw = () => { const L = SIN(); if (!L.length) { $('dlg').close(); toast('¡Listo! Ya no quedan fotos sin fecha ✓'); (back || render)(); return; }
-    dialog(`<div class="row sp" style="flex-wrap:nowrap;gap:8px"><h3 style="margin:0;flex:1">📥 Fotos sin fecha (${L.length})</h3><button class="ghost" data-close aria-label="Cerrar">✕</button></div>
-    <p class="sm sl" style="margin:0">Estas fotos no traían su fecha (capturas, WhatsApp, descargas…). Toca las que son del mismo día, elige la fecha y muévelas.</p>
+  const draw = () => { const L = soloSin(), WD = [...new Set(SIN().filter(p => p.fd).map(p => p.fd))].sort(); if (!L.length && !WD.length) { $('dlg').close(); toast('¡Listo! Ya no quedan fotos por ubicar ✓'); (back || render)(); return; }
+    dialog(`<div class="row sp" style="flex-wrap:nowrap;gap:8px"><h3 style="margin:0;flex:1">📥 Fotos por ubicar</h3><button class="ghost" data-close aria-label="Cerrar">✕</button></div>
+    ${WD.length ? `<div style="padding:10px;border-radius:12px;background:color-mix(in srgb,var(--y) 18%,var(--cd))"><p class="sm" style="margin:0 0 6px"><b>⏳ Esperan lugar en su día</b> <span class="xs sl">· Dodo sabe la fecha, pero el día ya tenía ${FOTO_MAX}</span></p><div class="chips">${WD.map(d => `<button type="button" class="chip" data-fwd="${d}" style="border:0;cursor:pointer;font:inherit;font-weight:700;min-height:36px">📅 ${esc(dshort(d))}${d.slice(0, 4) !== today().slice(0, 4) ? ' ' + d.slice(0, 4) : ''} · ${ESP(d).length}</button>`).join('')}</div><p class="xs sl" style="margin:6px 0 0">Toca un día: ahí eliges cuál cambiar.</p></div>` : ''}
+    ${L.length ? `<p class="sm" style="margin:6px 0 0"><b>📥 Sin fecha (${L.length})</b></p><p class="sm sl" style="margin:0">Estas fotos no traían su fecha (capturas, WhatsApp, descargas…). Toca las que son del mismo día, elige la fecha y muévelas.</p>
     <div class="fx-sin">${L.map((p, i) => `<button type="button" class="fx-t" data-si="${i}" aria-pressed="${selS.has(p.id)}" aria-label="Foto ${i + 1}${p.nm ? ' ' + esc(p.nm) : ''}"><img data-ph="${esc(p.id)}" alt=""></button>`).join('')}</div>
     <p class="xs sl" style="margin:0">${selS.size ? `${selS.size} elegida${selS.size === 1 ? '' : 's'}` : 'Ninguna elegida'}</p>
     <div class="row" style="gap:6px;flex-wrap:nowrap"><input type="date" id="fs-d" value="${esc(S.fxLast || '')}" aria-label="Día" style="flex:1"><button type="button" class="pri" id="fs-mv">📅 Mover</button></div>
-    <button type="button" class="ghost" id="fs-del" style="color:var(--r)">🗑 Quitar las elegidas</button>`, dl => {
+    <button type="button" class="ghost" id="fs-del" style="color:var(--r)">🗑 Quitar las elegidas</button>` : ''}`, dl => {
+      dl.querySelectorAll('[data-fwd]').forEach(b => b.onclick = () => fotoDia(b.dataset.fwd, () => fotosSin(back)));
+      if (!L.length) return;
       dl.querySelector('.fx-sin').onclick = e => { const b = e.target.closest('[data-si]'); if (!b) return; const id = L[+b.dataset.si].id; selS.has(id) ? selS.delete(id) : selS.add(id); const dv = $('fs-d').value; draw(); $('fs-d').value = dv; };
-      $('fs-mv').onclick = () => { const nd = $('fs-d').value; if (!selS.size) return toast('Primero toca las fotos que quieres mover'); if (!/^\d{4}-\d{2}-\d{2}$/.test(nd)) return toast('Elige el día en la fecha'); const y2 = (FX()[nd] ??= { ph: [] }); y2.ph ??= []; const libre = FOTO_MAX - y2.ph.length; if (libre <= 0) return toast(`El ${dshort(nd)} ya tiene ${FOTO_MAX} fotos`); let k = 0; for (const p of SIN().filter(q => selS.has(q.id)).slice(0, libre)) { const { nm, ...rec } = p; y2.ph.push(rec); k++; selS.delete(p.id); } S.D.fotosSin = SIN().filter(q => !y2.ph.some(r => r.id === q.id)); S.fxLast = nd; save(); toast(`${k} foto${k === 1 ? '' : 's'} al ${dshort(nd)} ✓${selS.size ? ` · ese día ya llegó a ${FOTO_MAX}` : ''}`); draw(); };
+      $('fs-mv').onclick = () => { const nd = $('fs-d').value; if (!selS.size) return toast('Primero toca las fotos que quieres mover'); if (!/^\d{4}-\d{2}-\d{2}$/.test(nd)) return toast('Elige el día en la fecha'); const y2 = (FX()[nd] ??= { ph: [] }); y2.ph ??= []; let k = 0, w = 0; for (const p of SIN().filter(q => selS.has(q.id))) { if (y2.ph.length < FOTO_MAX) { const { nm, fd, ...rec } = p; y2.ph.push(rec); k++; } else { p.fd = nd; w++; } selS.delete(p.id); } S.D.fotosSin = SIN().filter(q => !y2.ph.some(r => r.id === q.id)); S.fxLast = nd; save(); toast(`${k} foto${k === 1 ? '' : 's'} al ${dshort(nd)} ✓${w ? ` · ${w} esperan lugar (el día llegó a ${FOTO_MAX})` : ''}`); draw(); };
       $('fs-del').onclick = async () => { if (!selS.size) return toast('Primero toca las fotos que quieres quitar'); for (const id of selS) await delFoto(id); S.D.fotosSin = SIN().filter(q => !selS.has(q.id)); selS = new Set(); save(); toast('Quitadas de Dodo (siguen en tu galería)'); draw(); };
     }, true); hydratePh($('dlg-in')); };
   draw();
@@ -564,7 +589,7 @@ function fotosView() {
   ${hace ? `<button type="button" class="card fx-hace" data-fxd="${hy}" style="margin-top:12px;width:100%;text-align:left"><b>✨ Hace un año, hoy</b>${collageHTML(FX()[hy].ph)}</button>` : ''}
   <div class="seg" style="margin-top:12px"><button type="button" data-fxv="cal" aria-pressed="${(S.fxv || 'cal') === 'cal'}">📅 Calendario</button><button type="button" data-fxv="dia" aria-pressed="${S.fxv === 'dia'}">📖 Diario</button></div>
   ${conF.length ? `<button class="storycard" data-story="f:${ym}" style="margin-top:10px"><span style="font-size:28px">✨</span><span>Wrapped de <b>${esc(MESL[m - 1])}</b></span><span>▶</span></button>` : ''}
-  ${S.fxv === 'dia' ? fxDiario(ym) : `<div class="fx-cal" style="margin-top:12px">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(w => `<span class="fx-w">${w}</span>`).join('')}${'<span></span>'.repeat(lead)}${dias.map(d => { const x = FX()[d], p = x?.ph?.[0]; return `<button type="button" class="fx-day${d === t0 ? ' hoy' : ''}${d > t0 ? ' fut' : ''}" data-fxd="${d}" aria-label="${esc(dlong(d))}${x?.ph?.length ? ', ' + x.ph.length + ' fotos' : ''}">${p ? `<img data-ph="${esc(p.id)}" alt="">` : ''}<span>${+d.slice(8)}</span>${x?.an ? `<em>${esc(moodE(x.an))}</em>` : ''}${x?.ph?.length > 1 ? `<i>${x.ph.length}</i>` : ''}</button>`; }).join('')}</div>`}
+  ${S.fxv === 'dia' ? fxDiario(ym) : `<div class="fx-cal" style="margin-top:12px">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map(w => `<span class="fx-w">${w}</span>`).join('')}${'<span></span>'.repeat(lead)}${dias.map(d => { const x = FX()[d], p = x?.ph?.[0]; return `<button type="button" class="fx-day${d === t0 ? ' hoy' : ''}${d > t0 ? ' fut' : ''}" data-fxd="${d}" aria-label="${esc(dlong(d))}${x?.ph?.length ? ', ' + x.ph.length + ' fotos' : ''}">${p ? `<img data-ph="${esc(p.id)}" alt="">` : ''}<span>${+d.slice(8)}${ESP(d).length ? '⏳' : ''}</span>${x?.an ? `<em>${esc(moodE(x.an))}</em>` : ''}${x?.ph?.length > 1 ? `<i>${x.ph.length}</i>` : ''}</button>`; }).join('')}</div>`}
   <div class="grid" style="gap:8px;margin-top:14px">
     <button class="pri" type="button" data-fxd="${t0}">＋ Fotos de hoy</button>
     <label class="btn" for="fx-bulk">📥 Agregar varias fotos (cada una a su día)</label><input type="file" accept="image/*" multiple id="fx-bulk" hidden>
@@ -624,7 +649,7 @@ async function restoreFotos(file) {
   const it = o.items.map(z => ({ k: z.k, v: { iv: ub64(z.iv), ct: ub64(z.ct).buffer } }));
   try { if (it[0]) await decBin(it[0].v); } catch { return toast('Ese respaldo es de otra Dodo (otra llave). Restaura primero tu respaldo de finanzas.'); }
   for (const z of it) await kvSet(z.k, z.v);
-  let n = 0; for (const [d, x] of Object.entries(o.dias || {})) { const cur = FX()[d] ??= { ph: [] }; cur.ph ??= []; for (const p of x.ph || []) if (!cur.ph.some(q => q.id === p.id) && cur.ph.length < FOTO_MAX) { cur.ph.push(p); n++; } for (const k of ['f', 'an', 'lu']) if (!cur[k] && x[k]) cur[k] = x[k]; }
+  let n = 0; for (const [d, x] of Object.entries(o.dias || {})) { const cur = FX()[d] ??= { ph: [] }; cur.ph ??= []; for (const p of x.ph || []) if (!cur.ph.some(q => q.id === p.id) && !SIN().some(q => q.id === p.id)) { if (cur.ph.length < FOTO_MAX) { cur.ph.push(p); n++; } else SIN().push({ ...p, fd: d }); } for (const k of ['f', 'an', 'lu']) if (!cur[k] && x[k]) cur[k] = x[k]; }
   for (const p of o.sin || []) if (!SIN().some(q => q.id === p.id) && !Object.values(FX()).some(x => x.ph?.some(q => q.id === p.id))) SIN().push(p);
   (C().fotosResp ??= {})[o.ym] = Math.max(C().fotosResp[o.ym] || 0, Object.values(o.dias || {}).reduce((s, x) => s + (x.ph?.length || 0), 0));
   save(); renderMetas(); toast(`Listo ✓ ${Math.round(it.length / 2)} fotos de ${MESL[+o.ym.slice(5) - 1]} ${o.ym.slice(0, 4)} de vuelta en Dodo`);
@@ -643,14 +668,14 @@ function fotosClick(e) {
   return false;
 }
 function fotosChange(e) {
-  if (e.target.id === 'fx-bulk') { const f = [...e.target.files]; if (!f.length) return true; addFotos(f, null).then(r => { renderMetas(); toast(`${r.n} fotos en ${r.dias.length} día${r.dias.length === 1 ? '' : 's'}${r.rep ? ` · ${r.rep} repetidas (no las agregué)` : ''}${r.sin ? ` · ${r.sin} sin fecha: te las dejo en «📥 Fotos sin fecha»` : ''}${r.llenos.length ? ` · ${r.llenos.length} día(s) ya tenían ${FOTO_MAX}` : ''}`); }); return true; }
+  if (e.target.id === 'fx-bulk') { const f = [...e.target.files]; if (!f.length) return true; addFotos(f, null).then(r => { renderMetas(); toast(`${r.n} fotos en ${r.dias.length} día${r.dias.length === 1 ? '' : 's'}${r.rep ? ` · ${r.rep} repetidas (no las agregué)` : ''}${r.sin ? ` · ${r.sin} sin fecha: te las dejo en «📥 Fotos sin fecha»` : ''}${r.esp ? ` · ⏳ ${r.esp} esperan lugar en ${r.llenos.length} día${r.llenos.length === 1 ? '' : 's'} lleno${r.llenos.length === 1 ? '' : 's'} (ábrelo para cambiarlas)` : ''}`); }); return true; }
   if (e.target.id === 'fx-rest') { const f = e.target.files[0]; if (f) restoreFotos(f); return true; }
   return false;
 }
 function fotoHoyCard() {
   const t0 = today(), x = FX()[t0], hy = `${+t0.slice(0, 4) - 1}-${t0.slice(5)}`, h = FX()[hy];
   const ph = x?.ph || [];
-  return `<div class="card" style="margin-top:12px"><div class="row sp"><h3 style="margin:0">📸 Tu día</h3><button type="button" class="ghost" data-fxhoy="${t0}" style="min-height:36px;padding:2px 12px">${ph.length ? 'Editar' : '＋ Fotos'}</button></div>${ph.length ? `<div class="fx-strip" data-fxhoy="${t0}">${ph.map(p => `<img data-ph="${esc(p.id)}" alt="">`).join('')}</div>${x.f ? `<p class="sm" style="margin:6px 0 0">«${esc(x.f)}»</p>` : ''}` : '<p class="sm sl" style="margin:4px 0 0">Elige hasta 10 fotos de hoy para tu Photo x Day.</p>'}${h?.ph?.length ? `<button type="button" class="ghost" data-fxhoy="${hy}" style="margin-top:8px;width:100%">✨ Ver hace un año, hoy</button>` : ''}</div>`;
+  return `<div class="card" style="margin-top:12px"><div class="row sp"><h3 style="margin:0">📸 Tu día</h3><button type="button" class="ghost" data-fxhoy="${t0}" style="min-height:36px;padding:2px 12px">${ph.length ? 'Editar' : '＋ Fotos'}</button></div>${ph.length ? `<div class="fx-strip" data-fxhoy="${t0}">${ph.map(p => `<img data-ph="${esc(p.id)}" alt="">`).join('')}</div>${x.f ? `<p class="sm" style="margin:6px 0 0">«${esc(x.f)}»</p>` : ''}` : '<p class="sm sl" style="margin:4px 0 0">Elige hasta ${FOTO_MAX} fotos de hoy para tu Photo x Day.</p>'}${h?.ph?.length ? `<button type="button" class="ghost" data-fxhoy="${hy}" style="margin-top:8px;width:100%">✨ Ver hace un año, hoy</button>` : ''}</div>`;
 }
 /* ---------- ✨ WRAPPED de Mi día (mes 'f:AAAA-MM' o año 'f:AAAA') y 📖 Diario ---------- */
 const MOODCOL = { '🥳': '#ffd84a', '😊': '#4cc38a', '😐': '#9aa4b2', '😴': '#7f9cf5', '😟': '#f6ad55', '😤': '#f56565', '😢': '#5a67d8' };
@@ -890,7 +915,7 @@ function sobresCard(ym) {
   for (const m2 of monthsBetween(from, ym)) for (const sb of C().subs) if (sb.t === 'Gasto') P += presSub(sb.s, m2);
   for (const m2 of monthsBetween(from, `${y}-12`)) for (const sb of C().subs) if (sb.t === 'Gasto') PY += presSub(sb.s, m2);
   for (const m of S.D.movs) { const k = m._k; if (k.gc && k.ym >= from && k.ym <= ym) G += k.gc; }
-  const row = x => { const st = x.yover > 0.5 ? 'neg' : x.saldo < 0 ? 'warn' : ''; const sub = x.yover > 0.5 ? `🔴 te pasaste ${esc(fmt0(x.yover))} de todo lo del año` : x.saldo < 0 ? `adelantaste ${esc(fmt0(x.adelanto))} · se recupera con ${esc(fmt0(x.fut / Math.max(1, 12 - mo)))}/mes` : `+${esc(fmt0(x.p))} este mes${x.g ? ` · usaste ${esc(fmt0(x.g))}` : ''}`;
+  const row = x => { const st = x.yover > 0.5 ? 'neg' : x.saldo < 0 ? 'warn' : ''; const sub = x.yover > 0.5 ? `🔴 te pasaste ${esc(fmt0(x.yover))} de todo lo del año` : x.saldo < 0 ? `adelantaste ${esc(fmt0(x.adelanto))} · se recupera con ${esc(fmt0(x.fut / Math.max(1, 12 - mo)))}/mes` : `+${esc(fmt0(x.p))} este mes${x.g ? ` · usaste ${esc(fmt0(x.g))}` : ''}${x.cub ? ` · cubrió ${esc(fmt0(x.cub))} de lo que te pasaste` : ''}`;
     return `<button type="button" class="r" data-sob="${esc(x.s)}" data-ym="${ym}" style="width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--ln);color:inherit;font:inherit;padding:8px 0;min-height:44px"><span>${SUBICO[x.s] || '🧺'} ${esc(x.s)}<br><span class="xs ${st === 'neg' ? 'neg' : 'sl'}">${sub}</span></span><span class="num ${st === 'neg' ? 'neg' : ''}" style="text-align:right;${st === 'warn' ? 'color:#b45309' : ''}"><b>${esc(fmt(x.saldo))}</b><br><span style="display:inline-block;width:70px;height:6px;border-radius:3px;background:var(--ln);overflow:hidden;vertical-align:middle"><i style="display:block;height:100%;width:${Math.abs(x.saldo) / mx * 100}%;background:${st === 'neg' ? 'var(--r)' : st === 'warn' ? '#f59e0b' : 'var(--g)'}"></i></span></span></button>`; };
   return `<div class="card" style="margin-top:12px"><div class="row sp"><h3>🧺 Tus sobres ${y}</h3><b class="num">${esc(fmt(pos))}</b></div>
   <p class="xs sl" style="margin:4px 0 10px">Lo que no gastas de estas subcategorías <b>se guarda en su sobre</b> para cuando lo necesites. Si gastas antes de juntar, es un <b>adelanto</b>: se recupera con lo que pones los meses que vienen. El <b>31 de diciembre se cierran</b>: lo que sobre pasa a ser ahorro y en enero empiezan de 0.</p>${cierre}
@@ -903,8 +928,9 @@ function sobresCard(ym) {
 function sobreSheet(sub, ym) {
   const x = sobresAll(ym).get(sub); if (!x) return toast('Ese sobre aún no tiene movimientos');
   dialog(`<h3>🧺 ${esc(sub)}</h3><p class="sm" style="margin:0">${x.saldo >= 0 ? `Guardado hoy: <b class="num">${esc(fmt(x.saldo))}</b>` : `Adelantaste <b class="num">${esc(fmt(-x.saldo))}</b> · se recupera con lo que pones hasta diciembre${x.yover > 0.5 ? ` · <span class="neg">te pasaste ${esc(fmt(x.yover))} de todo el año</span>` : ''}`}</p><p class="xs sl" style="margin:4px 0 0">Se cierra cada 31 de diciembre: lo que sobra pasa a ahorro.</p>
-  <div class="scroll" style="margin-top:8px;max-height:46vh;overflow:auto"><table><thead><tr><th>Mes</th><th>Pusiste</th><th>Usaste</th><th>Saldo</th></tr></thead><tbody>${x.hist.slice().reverse().map(h => `<tr><td>${esc(cap(MESL[+h.ym.slice(5) - 1]).slice(0, 3))} ${h.ym.slice(2, 4)}</td><td class="num">${esc(fmt0(h.p + h.a))}${h.a ? '*' : ''}</td><td class="num">${esc(fmt0(h.g))}</td><td class="num ${h.s < 0 ? 'neg' : ''}"><b>${esc(fmt0(h.s))}</b></td></tr>`).join('')}</tbody></table></div>
+  <div class="scroll" style="margin-top:8px;max-height:46vh;overflow:auto"><table><thead><tr><th>Mes</th><th>Pusiste</th><th>Usaste</th><th>Saldo</th></tr></thead><tbody>${x.hist.slice().reverse().map(h => `<tr><td>${esc(cap(MESL[+h.ym.slice(5) - 1]).slice(0, 3))} ${h.ym.slice(2, 4)}</td><td class="num">${esc(fmt0(h.p + h.a))}${h.a ? '*' : ''}</td><td class="num">${esc(fmt0(h.g + (h.cub || 0)))}${h.cub ? '†' : ''}</td><td class="num ${h.s < 0 ? 'neg' : ''}"><b>${esc(fmt0(h.s))}</b></td></tr>`).join('')}</tbody></table></div>
   ${x.hist.some(h => h.a) ? '<p class="xs sl">* incluye ajustes que hiciste</p>' : ''}
+  ${x.hist.some(h => h.cub) ? `<p class="xs sl">† incluye lo que se usó para cubrir lo que te pasaste en otras categorías ese mes (${x.hist.filter(h => h.cub).map(h => cap(MESL[+h.ym.slice(5) - 1]).slice(0, 3) + ' ' + fmt0(h.cub)).join(' · ')}). Esa plata ya no está guardada.</p>` : ''}
   <details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">Ajustar el sobre</summary><p class="xs sl">Ej.: ya no lo vas a comprar y quieres liberar la plata (−), o le agregas un extra (+).</p><div class="f2"><div><label for="sj-m">Monto (+ agrega · − quita)</label><input id="sj-m" inputmode="decimal" placeholder="-50"></div><div><label for="sj-n">Nota</label><input id="sj-n" placeholder="Ej. ya no compro la casaca"></div></div><button class="pri" id="sj-ok" style="margin-top:8px">Guardar ajuste</button></details>
   <div class="row" style="margin-top:12px"><button class="ghost" id="sj-mv">Ver compras</button><button class="ghost" id="sj-mode">Dejar de usar sobre</button><button data-close>Cerrar</button></div>`, d => {
     $('sj-mv').onclick = () => detail(`🧺 ${sub} · desde ${cap(MESL[+sobDesde().slice(5) - 1])} ${sobDesde().slice(0, 4)}`, S.D.movs.filter(m => m._k.sub === sub && m._k.gc && m._k.ym >= sobDesde() && m._k.ym <= ym), { by: 'co', val: m => m._k.gc });
@@ -950,23 +976,35 @@ function aPres() {
   const grp = { Fijos: 0, Variables: 0, Gustos: 0, 'Sin clasificar': 0 }, pgr = { Fijos: 0, Variables: 0, Gustos: 0, 'Sin clasificar': 0 }; for (const c of cats) for (const s of c.subs) { const k = s.grp || 'Variables'; grp[k] = (grp[k] || 0) + s.g; pgr[k] = (pgr[k] || 0) + s.p; }
   const SS = cats.flatMap(c => c.subs.map(x => ({ ...x, c: c.c }))), ok = SS.filter(x => x.lim - x.g > 0.5).sort((a, b) => (b.lim - b.g) - (a.lim - a.g)), over = SS.filter(x => x.g - x.lim > 0.5).sort((a, b) => (b.g - b.lim) - (a.g - a.lim));
   const chip = (x, v, cl) => `<span class="chip ${cl}">${SUBICO[x.s] ? SUBICO[x.s] + ' ' : ''}${esc(x.s)} · ${esc(fmt0(v))}</span>`, more = (L, n) => L.length > n ? `<span class="chip">y ${L.length - n} más</span>` : '';
-  $('a-tit').textContent = G <= P ? `${cap(MESL[mo - 1])}: vas dentro de tu presupuesto` : `${cap(MESL[mo - 1])}: te pasaste del presupuesto`;
+  // Los sobres van aparte (tienen su propia plata guardada): el «¿cuánto más puedo gastar?» mira lo que NO es sobre.
+  // Usar lo juntado en un sobre no es pasarse; pasarse en lo demás sí (y eso lo cubren tus sobres).
+  const noS = SS.filter(x => !x.sob), Pn = r2(noS.reduce((t, x) => t + x.p, 0)), Gn = r2(noS.reduce((t, x) => t + x.g, 0)), sobOver = r2(SS.filter(x => x.sob).reduce((t, x) => t + (x.sob.over || 0), 0)), hayS = SS.some(x => x.sob);
+  const cur = ym >= today().slice(0, 7), fij = noS.filter(x => x.grp === 'Fijos' && x.p - x.g > 0.5).sort((a, b) => (b.p - b.g) - (a.p - a.g)), fijPend = r2(fij.reduce((t, x) => t + x.p - x.g, 0)), pasado = r2(Gn - Pn + sobOver), libre = r2(Pn - Gn - (cur ? fijPend : 0)), okV = ok.filter(x => x.grp !== 'Fijos' && !x.sob);
+  const fijTxt = fij.length ? `<p class="xs" style="margin:8px 0 0">📌 <b>Aún por pagar de tus fijos (${esc(fmt0(fijPend))}):</b> ${fij.slice(0, 6).map(x => esc(x.s) + ' ' + esc(fmt0(x.p - x.g))).join(' · ')}${fij.length > 6 ? ` y ${fij.length - 6} más` : ''}</p>` : '';
+  const libreCard = !cur ? '' : pasado > 0.5 ? `<div class="card" style="margin-top:12px;background:color-mix(in srgb,var(--r) 14%,var(--cd))"><b>🔴 Ya usaste todo tu presupuesto de ${esc(MESL[mo - 1])}</b><p class="sm" style="margin:6px 0 0">Te pasaste <b class="num">${esc(fmt0(pasado))}</b> en total, y eso ya descuenta lo que no gastaste en otras categorías.${(() => { const cb = r2(SS.reduce((t, x) => t + (x.sob?.cub || 0), 0)); return cb > 0.5 ? ` Tus 🧺 sobres cubrieron ${esc(fmt0(cb))} de eso (bajaron en esa cantidad).` : ''; })()} Desde aquí, <b>solo lo indispensable</b>.</p>${fij.length ? fijTxt + `<p class="xs sl" style="margin:4px 0 0">Ojo: al pagarlos, el exceso subirá a unos ${esc(fmt0(pasado + fijPend))}.</p>` : ''}</div>`
+    : libre <= 0.5 ? `<div class="card" style="margin-top:12px;background:color-mix(in srgb,var(--y) 22%,var(--cd))"><b>🟡 Ya no te queda para gastar este mes</b><p class="sm" style="margin:6px 0 0">Lo que falta de tu presupuesto (${esc(fmt0(Pn - Gn))}) es para tus fijos que aún no pagas.</p>${fijTxt}</div>`
+    : `<div class="card" style="margin-top:12px;background:color-mix(in srgb,var(--g) 14%,var(--cd))"><span class="sm">Este mes aún puedes gastar</span><br><b class="num" style="font-size:28px">${esc(fmt0(libre))}</b><p class="xs sl" style="margin:4px 0 0">Presupuesto ${esc(fmt0(Pn))} − gastado ${esc(fmt0(Gn))}${fijPend ? ` − fijos por pagar ${esc(fmt0(fijPend))}` : ''}${hayS ? ' · sin contar tus 🧺 sobres, que tienen su plata aparte' : ''}</p>${fijTxt}</div>`;
+  $('a-tit').textContent = pasado <= 0.5 ? `${cap(MESL[mo - 1])}: vas dentro de tu presupuesto` : `${cap(MESL[mo - 1])}: te pasaste del presupuesto`;
   const ic = { Fijos: '📌', Variables: '🛒', Gustos: '🎈', 'Sin clasificar': '❓' };
-  return `<div class="card"><div class="row sp"><b>Gastaste ${esc(fmt0(G))} de ${esc(fmt0(P))}</b><span class="${G > P ? 'neg' : 'pos'}">${G > P ? 'te pasaste ' + esc(fmt0(G - P)) : 'te quedan ' + esc(fmt0(P - G))}</span></div><div class="bar" style="height:14px;margin-top:8px;position:relative"><i style="width:${Math.min(100, G / (P || 1) * 100)}%;background:${G / (P || 1) > passed + 0.05 ? 'var(--r)' : 'var(--g)'}"></i></div><p class="xs sl" style="margin:6px 0 0">Usaste ${pct(G / (P || 1))} · ${isNow ? 'pasó el ' + pct(passed) + ' del mes' : 'mes completo'}</p></div>
+  return `<div class="card"><div class="row sp"><b>Gastaste ${esc(fmt0(Gn))} de ${esc(fmt0(Pn))}</b><span class="${pasado > 0.5 ? 'neg' : 'pos'}">${pasado > 0.5 ? 'te pasaste ' + esc(fmt0(pasado)) : (cur ? 'sin usar ' : 'te sobró ') + esc(fmt0(-pasado))}</span></div><div class="bar" style="height:14px;margin-top:8px;position:relative"><i style="width:${Math.min(100, Gn / (Pn || 1) * 100)}%;background:${Gn / (Pn || 1) > passed + 0.05 ? 'var(--r)' : 'var(--g)'}"></i></div><p class="xs sl" style="margin:6px 0 0">Usaste ${pct(Gn / (Pn || 1))} · ${isNow ? 'pasó el ' + pct(passed) + ' del mes' : 'mes completo'}${hayS ? ' · tus 🧺 sobres van aparte, más abajo' : ''}</p></div>
+  ${libreCard}
   <div class="card" style="margin-top:12px"><h3 style="margin:0 0 4px">📌 Fijos · 🛒 Variables · 🎈 Gustos</h3><p class="xs sl" style="margin:0 0 8px">Lo que planeaste vs. lo que va. La barra gris es tu presupuesto; la de color, lo gastado.</p>
   <div style="display:grid;grid-template-columns:auto 1fr 1fr;gap:4px 10px;align-items:center" class="sm"><span></span><b class="xs sl" style="text-align:right">Planeaste</b><b class="xs sl" style="text-align:right">Llevas</b>
   ${Object.keys(grp).filter((k, i) => grp[k] || pgr[k] || i < 3).map(k => { const v = grp[k], pp = pgr[k], sp = pp / (P || 1), sg = v / (G || 1), over = pp ? v > pp + 0.5 : v > 0.5;
     return `<span>${ic[k]} <b>${esc(k)}</b></span><span class="num" style="text-align:right">${esc(fmt0(pp))} <span class="xs sl">${pct(sp)}</span></span><span class="num ${over ? 'neg' : ''}" style="text-align:right">${esc(fmt0(v))} <span class="xs sl">${pct(sg)}</span></span>
     <div style="grid-column:1/-1;position:relative;height:8px;border-radius:6px;background:var(--ln);margin-bottom:6px"><i style="position:absolute;left:0;top:0;bottom:0;width:${Math.min(100, (pp ? v / pp : (v ? 1 : 0)) * 100)}%;border-radius:6px;background:${over ? 'var(--r)' : 'var(--g)'}"></i></div>`; }).join('')}</div>
   <p class="xs sl" style="margin:4px 0 0">El % de «Planeaste» es cómo repartiste tu presupuesto (${esc(fmt0(P))}); el de «Llevas» es cómo se reparte lo que ya gastaste (${esc(fmt0(G))}). Si una barra se pone roja, en ese grupo ya pasaste lo planeado.</p></div>
-  ${ok.length ? `<p class="sm" style="margin:14px 0 6px"><b>Aún te queda en:</b></p><div class="chips">${ok.slice(0, 10).map(x => chip(x, x.lim - x.g, 'ok')).join('')}${more(ok, 10)}</div>` : ''}
-  ${over.length ? `<p class="sm" style="margin:12px 0 6px"><b>Te pasaste en:</b></p><div class="chips">${over.slice(0, 10).map(x => chip(x, x.g - x.lim, 'no')).join('')}${more(over, 10)}</div>` : ''}
-  ${ok.length || over.length ? `<p class="xs sl" style="margin:8px 0 0">Va por subcategoría: en una misma categoría te puede sobrar en una cosa y pasarte en otra. El total de cada categoría está abajo.</p>` : ''}
+  ${over.length ? `<p class="sm" style="margin:14px 0 6px"><b>Te pasaste en:</b></p><div class="chips">${over.slice(0, 10).map(x => chip(x, x.g - x.lim, 'no')).join('')}${more(over, 10)}</div>` : ''}
+  ${okV.length ? (pasado > 0.5 ? `<p class="sm" style="margin:14px 0 6px"><b>Sin gastar</b> <span class="xs sl">· ya no cuenta: cubrió lo que te pasaste</span></p><div class="chips">${okV.slice(0, 10).map(x => chip(x, x.lim - x.g, 'mut')).join('')}${more(okV, 10)}</div>`
+    : !cur ? `<p class="sm" style="margin:14px 0 6px"><b>Te sobró en:</b></p><div class="chips">${okV.slice(0, 10).map(x => chip(x, x.lim - x.g, 'ok')).join('')}${more(okV, 10)}</div>`
+    : libre <= 0.5 ? `<p class="sm" style="margin:14px 0 6px"><b>Aún sin llegar al tope</b> <span class="xs sl">· pero ya no te queda: lo que falta es para tus fijos</span></p><div class="chips">${okV.slice(0, 10).map(x => chip(x, x.lim - x.g, 'mut')).join('')}${more(okV, 10)}</div>`
+    : `<p class="sm" style="margin:14px 0 6px"><b>Aún no llegas a tu tope en:</b> <span class="xs sl">· pero en total solo te quedan ${esc(fmt0(libre))}</span></p><div class="chips">${okV.slice(0, 10).map(x => chip(x, x.lim - x.g, 'ok')).join('')}${more(okV, 10)}</div>`) : ''}
+  ${okV.length || over.length ? `<p class="xs sl" style="margin:8px 0 0">Va por subcategoría. La plata es una sola: si te pasas en una, lo cubre lo que no gastaste en otras. Por eso lo que manda es el total de arriba.</p>` : ''}
   ${sobresCard(ym)}
   <h3 style="margin:18px 0 6px">Por categoría</h3><p class="xs sl" style="margin:0 0 6px">Toca una categoría para ver sus subcategorías. Con ✎ cambias el presupuesto.</p>
-  ${cats.map(c => { const r = c.lim - c.g, s = c.lim ? (r >= 0 ? (c.g / c.lim > passed + 0.1 ? '🟡' : '🟢') : '🔴') : (c.g ? '⚪ sin tope' : '⚪'); const d = c.prev ? c.g - c.prev : null;
-    return `<div class="cat"><button type="button" class="catb" aria-expanded="false"><span>${s} ${(CATICO[c.c] || [''])[0]} ${esc(c.c)}</span><span class="num">${esc(fmt0(c.g))} <span class="sl xs">de ${esc(fmt0(c.lim))}${Math.abs(c.lim - c.p) > 0.5 ? ' 🧺' : ''}</span></span><div class="bar"><i style="width:${Math.min(100, c.g / (c.lim || c.g || 1) * 100)}%;background:${r < 0 ? 'var(--r)' : 'var(--ink)'}"></i></div><span class="xs ${r < 0 ? 'neg' : 'pos'}" style="grid-column:1/-1;font-weight:600">${c.lim ? (r >= 0 ? 'Te sobra ' + esc(fmt0(r)) : 'Te pasaste ' + esc(fmt0(-r))) : ''}${d != null ? ` <span class="sl">· ${d > 0 ? '▲' : '▼'} ${esc(fmt0(Math.abs(d)))} vs mes anterior</span>` : ''}</span></button>
-    <div class="subs" hidden>${c.subs.filter(s => s.g || s.p).map(s => `<div class="r"><span>${SUBICO[s.s] || ''} ${esc(s.s)} <span class="xs sl">· ${esc(s.grp)}</span></span><span class="row" style="gap:4px"><button class="ghost xs" data-pmov="${esc(s.s)}|${ym}" style="min-height:32px;padding:2px 8px">${esc(fmt0(s.g))}</button><button class="ghost xs" data-pedit="${esc(s.s)}" data-ym="${ym}" aria-label="Editar presupuesto" style="min-height:32px;padding:2px 8px">✎ ${esc(fmt0(s.p))}</button></span>${s.sob ? `<span class="xs ${s.g > s.lim ? 'neg' : 'pos'}" style="grid-column:1/-1">🧺 sobre: tenías ${esc(fmt0(s.lim))} (${esc(fmt0(s.sob.carry))} guardado + ${esc(fmt0(s.p))} del mes) · ${s.g > s.lim ? 'usaste ' + esc(fmt0(s.g - s.lim)) + ' de más' : 'quedan ' + esc(fmt0(s.lim - s.g))}</span>` : s.p ? `<span class="xs ${s.g > s.p ? 'neg' : 'pos'}" style="grid-column:1/-1">${s.g > s.p ? 'te pasaste ' + esc(fmt0(s.g - s.p)) : 'te quedan ' + esc(fmt0(s.p - s.g))}</span>` : ''}</div>`).join('')}</div></div>`; }).join('')}`;
+  ${cats.map(c => { const r = c.lim - c.g, s = c.lim ? (r >= 0 ? (pasado > 0.5 ? '⚪' : c.g / c.lim > passed + 0.1 ? '🟡' : '🟢') : '🔴') : (c.g ? '⚪ sin tope' : '⚪'); const d = c.prev ? c.g - c.prev : null;
+    return `<div class="cat"><button type="button" class="catb" aria-expanded="false"><span>${s} ${(CATICO[c.c] || [''])[0]} ${esc(c.c)}</span><span class="num">${esc(fmt0(c.g))} <span class="sl xs">de ${esc(fmt0(c.lim))}${Math.abs(c.lim - c.p) > 0.5 ? ' 🧺' : ''}</span></span><div class="bar"><i style="width:${Math.min(100, c.g / (c.lim || c.g || 1) * 100)}%;background:${r < 0 ? 'var(--r)' : 'var(--ink)'}"></i></div><span class="xs ${r < 0 ? 'neg' : pasado > 0.5 ? 'sl' : 'pos'}" style="grid-column:1/-1;font-weight:600">${c.lim ? (r >= 0 ? (pasado > 0.5 ? 'Sin usar ' : 'Te sobra ') + esc(fmt0(r)) : 'Te pasaste ' + esc(fmt0(-r))) : ''}${d != null ? ` <span class="sl">· ${d > 0 ? '▲' : '▼'} ${esc(fmt0(Math.abs(d)))} vs mes anterior</span>` : ''}</span></button>
+    <div class="subs" hidden>${c.subs.filter(s => s.g || s.p).map(s => `<div class="r"><span>${SUBICO[s.s] || ''} ${esc(s.s)} <span class="xs sl">· ${esc(s.grp)}</span></span><span class="row" style="gap:4px"><button class="ghost xs" data-pmov="${esc(s.s)}|${ym}" style="min-height:32px;padding:2px 8px">${esc(fmt0(s.g))}</button><button class="ghost xs" data-pedit="${esc(s.s)}" data-ym="${ym}" aria-label="Editar presupuesto" style="min-height:32px;padding:2px 8px">✎ ${esc(fmt0(s.p))}</button></span>${s.sob ? `<span class="xs ${s.g > s.lim ? 'neg' : 'pos'}" style="grid-column:1/-1">🧺 sobre: tenías ${esc(fmt0(s.lim))} (${esc(fmt0(s.sob.carry))} guardado + ${esc(fmt0(s.p))} del mes) · ${s.g > s.lim ? 'usaste ' + esc(fmt0(s.g - s.lim)) + ' de más' : 'quedan ' + esc(fmt0(s.lim - s.g))}</span>` : s.p ? `<span class="xs ${s.g > s.p ? 'neg' : pasado > 0.5 ? 'sl' : 'pos'}" style="grid-column:1/-1">${s.g > s.p ? 'te pasaste ' + esc(fmt0(s.g - s.p)) : (pasado > 0.5 ? 'sin usar ' : 'te quedan ') + esc(fmt0(s.p - s.g))}</span>` : ''}</div>`).join('')}</div></div>`; }).join('')}`;
 }
 function editPres(sub, ym) {
   const p = (C().pres ??= {})[sub] ??= { b: 0, m: {} };
@@ -1559,7 +1597,7 @@ document.addEventListener('click', e => { const s = e.target.closest('#v-hoy [da
 /* ---------- MÁS ---------- */
 function renderMas() {
   const c = C(), lb = S.D.meta?.lastBackup;
-  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v9 · 26 dic 2026</span></div><div class="menu">
+  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v9.2 · 27 dic 2026</span></div><div class="menu">
   <div class="card"><h3>☁ Respaldo</h3><p class="sm sl" style="margin:0">${lb ? 'Último: ' + esc(new Date(lb).toLocaleString('es-PE')) : 'Aún no respaldas.'} Se guarda un archivo cifrado con tu PIN. En el menú elige la app <b>OneDrive</b> → E.C.</p><button class="pri" id="x-bk">Respaldar ahora</button><button id="x-rs">Restaurar desde un respaldo</button><button class="ghost" id="x-patch">Cargar un complemento</button></div>
   <div class="card"><h3>📊 Excel</h3><p class="sm sl" style="margin:0">Descarga un Excel con el formato de tu Finanzas_Personales: Panel, Movimientos (mismas columnas), Gastos del mes, Resumen por año, Categorías, Comercios, Cuentas, Me deben, Diario, Presupuesto, Reglas y Config, con sus colores.</p><button class="pri" id="x-xl">Descargar Excel</button><button id="x-paste">Pegar filas desde Excel o del banco</button></div>
   <div class="card"><h3>🎉 Año nuevo</h3><p class="sm sl" style="margin:0">Cada diciembre: arma tu plan, presupuesto, Mi y Aprendizaje del año siguiente. Tu historia no se toca.</p>${(C().plan?.anio || 0) > yearNow() || ((C().plan?.anio || 0) === yearNow() && new Date().getMonth() < 11) ? `<button class="pri" disabled>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button><p class="xs sl" style="margin:0">Se activa el 1 de diciembre de ${C().plan?.anio || yearNow()}.</p>` : `<button class="pri" data-newyear>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button>`}</div>
