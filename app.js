@@ -84,7 +84,8 @@ function welcome() {
 function fresh() { return { v: 2, movs: [], cfg: { cuentas: [{ n: 'BCP Presupuesto', t: 'Cuenta' }], subs: [], reglas: [], personas: [], deudas: [], plan: null, tope: 685, hormiga: 30, ahorroAnterior: 0, yape: ['YAPE', 'PLIN'], noTarj: [], pres: {}, grupos: {}, metas: [], diario: [], agenda: [], tarjetas: [] }, meta: { created: today() } }; }
 async function afterOpen(o, vault) {
   S.D = o.data; S.dek = o.dek; S.pinWrap = o.pinWrap; S.bio = vault?.bio || null; S.D.meta ??= {};
-  recompute(); if (o.migrated) await persist(); unlocked();
+  if (S.D.cfg.cuotas?.length) ensureSubs();
+  recompute(); if (S.D.cfg.cuotas?.length && genCuotas()) { recompute(false); save(); } if (o.migrated) await persist(); unlocked();
 }
 function pinScreen(vault) {
   const bio = vault.bio && window.PublicKeyCredential;
@@ -291,6 +292,7 @@ function renderHoy(nav) {
   if (dom <= 7) { const pm = new Date(); pm.setMonth(pm.getMonth() - 1); al.push(`<button class="storycard" data-story="m:${ymd(pm).slice(0, 7)}"><span style="font-size:28px">🎬</span><span>Así te fue en <b>${esc(MESL[pm.getMonth()])}</b></span><span>▶</span></button>`); }
   if (!diaryFor(lastWs)) al.push(`<div class="card grid" style="gap:8px"><b>¿Cómo te sentiste la semana pasada?</b><div class="moodrow">${MOODS.map(m => `<button type="button" data-mood="${esc(m)}" data-ws="${lastWs}">${esc(m)}</button>`).join('')}</div></div>`);
   if (new Date().getMonth() === 11 && (C().plan?.anio || 0) <= yearNow()) al.unshift(`<button class="storycard" data-newyear><span style="font-size:28px">🎉</span><span>Arma tu <b>${yearNow() + 1}</b>: plan, presupuesto y Mi ${yearNow() + 1}</span><span>▶</span></button>`);
+  { const fc = fijosCard(); if (fc) al.unshift(fc); }
   al.unshift(gastoHoyCard());
   const dy = C().mi2027?.dias?.[today()];
   if (dy) al.unshift(todayCard(today(), dy));
@@ -314,6 +316,7 @@ function renderHoy(nav) {
   $('h-alerts').innerHTML = al.join('');
   const hs = S.D.movs.filter(m => m.f === today());
   $('h-list').innerHTML = hs.length ? hs.map(mvRow).join('') : '<p class="sl sm">Nada anotado hoy todavía.</p>';
+  frecRender();
   if (nav || !$('f').contains(document.activeElement)) formSetup();
 }
 document.addEventListener('click', e => {
@@ -341,6 +344,7 @@ function formMov() { const monto = num($('f-monto').value), t = S.ft; return { i
 function formPreview() {
   const t = S.ft; $('f-descw').hidden = t === 't'; $('f-subw').hidden = t === 't'; $('f-destw').hidden = t !== 't'; $('f-fechaw').hidden = t === 't'; $('f-fecha2w').hidden = t !== 't';
   $('f-ctal').textContent = t === 't' ? 'De la cuenta' : 'Cuenta';
+  if ($('f-frec')) $('f-frec').hidden = t !== 'g' || !S.frec?.length;
   document.querySelectorAll('#f .seg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === t));
   if (t === 't') { $('f-prev').textContent = 'Se anotan dos movimientos (sale de una, entra a la otra) como «Transferencia entre cuentas propias»: no cuentan como gasto.'; $('f-rulew').hidden = true; return; }
   const m = formMov(); if (!m.d) { $('f-prev').textContent = 'Escribe la descripción y Dodo la clasifica sola.'; $('f-rulew').hidden = true; return; }
@@ -1095,15 +1099,15 @@ function tarjetasInfo() {
     if (!S.bal.bal.has(t.c) && !S.D.movs.some(m => m.c === t.c)) continue;
     const deuda = -(S.bal.bal.get(t.c) || 0); const d = new Date(); let cie = new Date(d.getFullYear(), d.getMonth(), t.cierre); if (ymd(cie) > t0) cie = new Date(d.getFullYear(), d.getMonth() - 1, t.cierre);
     const cs = ymd(cie), deudaC = -(E.balances(S.P, S.D.movs.filter(m => m.c === t.c), cs).bal.get(t.c) || 0);
-    let pagos = 0, ciclo = 0; for (const m of S.D.movs) if (m.c === t.c && m.f > cs) { if (m.ab) pagos += m.ab; if (m.cg) ciclo += m.cg; }
-    const falta = Math.max(0, r2(deudaC - pagos)); const lim = ymd(new Date(cie.getFullYear(), cie.getMonth() + 1, t.pago)); const prox = ymd(new Date(cie.getFullYear(), cie.getMonth() + 1, t.cierre));
-    out.push({ ...t, deuda, deudaC, falta, ciclo, cierreAnt: cs, limite: lim, proxCierre: prox, uso: t.linea ? deuda / t.linea : 0 });
+    let pagos = 0, ciclo = 0; for (const m of S.D.movs) if (m.c === t.c && m.f > cs && !m.cq && !m.nb) { if (m.ab) pagos += m.ab; if (m.cg) ciclo += m.cg; }
+    const pendC = cuotaPend(t.c, cs), falta = Math.max(0, r2(deudaC - pendC - pagos)), cuoP = cuotaPend(t.c); const lim = ymd(new Date(cie.getFullYear(), cie.getMonth() + 1, t.pago)); const prox = ymd(new Date(cie.getFullYear(), cie.getMonth() + 1, t.cierre));
+    out.push({ ...t, deuda, deudaMes: r2(deuda - cuoP), cuoP, deudaC, falta, ciclo, cierreAnt: cs, limite: lim, proxCierre: prox, uso: t.linea ? deuda / t.linea : 0 });
   }
   return out;
 }
 // cuenta donde separas la plata para pagar cada tarjeta (BCP Tarjeta VISA → BCP Pago Tarjeta, Ripley Tarjeta → Ripley Soles)
 function resFor(t) { if (t.res) return t.res; const w = (t.c || '').split(' ')[0].toLowerCase(); return C().cuentas.find(c => c.t === 'Reserva pago tarjeta' && c.n.toLowerCase().startsWith(w))?.n || null; }
-function separar() { const out = []; for (const t of tarjetasInfo()) { const res = resFor(t); if (!res) continue; const tiene = S.bal.bal.get(res) || 0, sep = r2(t.deuda - tiene); out.push({ t, res, tiene, deuda: t.deuda, sep }); } return out; }
+function separar() { const out = []; for (const t of tarjetasInfo()) { const res = resFor(t); if (!res) continue; const tiene = S.bal.bal.get(res) || 0, sep = r2(t.deudaMes - tiene); out.push({ t, res, tiene, deuda: t.deudaMes, sep }); } return out; }
 // 🔎 CUADRE de todas las cuentas en una sola pantalla: pones lo que dice cada banco HOY y Dodo compara todo junto.
 // Compara con el saldo de Dodo a la fecha de hoy (no cuenta movimientos con fecha futura). En tarjetas pones la deuda (positiva).
 function cuadreTodo(focus) {
@@ -1114,7 +1118,7 @@ function cuadreTodo(focus) {
   dialog(`<h3>🔎 Cuadrar mis cuentas</h3><p class="xs sl" style="margin:0">Escribe lo que dice cada banco <b>hoy</b> (deja vacío lo que no quieras revisar) y toca <b>Comparar todo</b>. En tarjetas pon lo que <b>debes</b>, sin signo.</p>
   <div id="cq-sum" class="sm" style="margin:10px 0 0"></div>
   <div class="cqlist" style="margin-top:8px;max-height:56vh;overflow:auto">${L.map((c, i) => { const v = dodo(c), q = Q[c.n], pre = q && q.f === t0 && q.banco != null ? (tc(c) ? Math.abs(q.banco) : q.banco) : '', nf = fut(c);
-    return `<div class="cqr" data-i="${i}" style="padding:10px 0;border-bottom:1px solid var(--ln)"><div class="row sp" style="gap:8px;align-items:center"><span style="flex:1;min-width:0"><b class="sm">${esc(c.n)}</b><br><span class="xs sl">Dodo: ${tc(c) ? (v > 0.004 ? 'a favor ' + esc(fmt(v)) : 'debes ' + esc(fmt(-v))) : esc(fmt(v))}</span></span><input data-cq="${i}" inputmode="decimal" placeholder="${tc(c) ? (v > 0.004 ? 'A favor' : 'Deuda') : 'Saldo'}" value="${pre}" aria-label="${esc(c.n)}: ${tc(c) ? 'deuda en tu banco' : 'saldo en tu banco'}" style="width:118px;text-align:right"></div>${nf ? `<p class="xs sl" style="margin:4px 0 0">🗓️ Tiene ${nf} movimiento${nf === 1 ? '' : 's'} con fecha futura: no cuenta${nf === 1 ? '' : 'n'} hoy.</p>` : ''}<div class="cqres xs" style="margin-top:4px"></div></div>`; }).join('')}</div>
+    return `<div class="cqr" data-i="${i}" style="padding:10px 0;border-bottom:1px solid var(--ln)"><div class="row sp" style="gap:8px;align-items:center"><span style="flex:1;min-width:0"><b class="sm">${esc(c.n)}</b><br><span class="xs sl">Dodo: ${tc(c) ? (v > 0.004 ? 'a favor ' + esc(fmt(v)) : 'debes ' + esc(fmt(-v))) : esc(fmt(v))}</span></span><input data-cq="${i}" inputmode="decimal" placeholder="${tc(c) ? (v > 0.004 ? 'A favor' : 'Deuda') : 'Saldo'}" value="${pre}" aria-label="${esc(c.n)}: ${tc(c) ? 'deuda en tu banco' : 'saldo en tu banco'}" style="width:118px;text-align:right"></div>${tc(c) && cuotaPend(c.n) > 0.004 ? `<p class="xs sl" style="margin:4px 0 0">🧾 Incluye ${esc(fmt(cuotaPend(c.n)))} de cuotas por venir: compáralo con la <b>deuda total</b> de tu banco.</p>` : ''}${nf ? `<p class="xs sl" style="margin:4px 0 0">🗓️ Tiene ${nf} movimiento${nf === 1 ? '' : 's'} con fecha futura: no cuenta${nf === 1 ? '' : 'n'} hoy.</p>` : ''}<div class="cqres xs" style="margin-top:4px"></div></div>`; }).join('')}</div>
   <div class="row" style="margin-top:12px"><button class="pri" id="cq-ok">Comparar todo</button><button data-close>Cerrar</button></div>`, d => {
     const run = () => { let okN = 0, bad = 0, vac = 0, sd = 0, sb = 0;
       L.forEach((c, i) => { const inp = d.querySelector(`[data-cq="${i}"]`), out = d.querySelector(`.cqr[data-i="${i}"] .cqres`), raw = inp.value.trim(); if (!raw) { vac++; out.innerHTML = ''; return; }
@@ -1144,11 +1148,141 @@ function ayuda() {
 $('helpbtn').addEventListener('click', ayuda);
 function aTar() {
   $('a-tit').textContent = 'Tus tarjetas'; const T = tarjetasInfo();
-  if (!T.length) return '<p class="sl">No tienes tarjetas configuradas.</p>';
+  if (!T.length) return '<p class="sl">No tienes tarjetas configuradas.</p>' + cuotasCard();
   const SEP = separar();
   return T.map(t => { const x = SEP.find(z => z.t.c === t.c); return (x ? `<div class="card" style="margin-top:10px;background:${x.sep > 0.5 ? '#fef3c7' : 'var(--cd)'}"><b>🐷 ${esc(x.res)}</b><p class="sm" style="margin:4px 0 0">Debes <b class="num">${esc(fmt(x.deuda))}</b> en tu ${esc(t.n)} · separaste <b class="num">${esc(fmt(x.tiene))}</b> → ${x.sep > 0.5 ? `<b class="neg">falta separar ${esc(fmt(x.sep))}</b>` : '✅ ya tienes todo separado'}</p></div>` : '') + `<div class="card" style="margin-top:10px"><div class="row sp"><h3>💳 ${esc(t.n)}</h3><span class="xs sl">línea ${esc(fmt0(t.linea))}</span></div><p class="xs sl" style="margin:4px 0 10px">${esc(t.est)} · cierra el día ${t.cierre}, pagas hasta el día ${t.pago} del mes siguiente.</p>
-  <div class="kpis"><div class="${t.falta > 0.5 ? 'hl' : ''}">Te falta pagar<b class="num">${esc(fmt(t.falta))}</b><small>${t.falta > 0.5 ? `antes del ${esc(dlong(t.limite))}` : '✔ Nada pendiente'}</small></div><div>Ciclo abierto<b class="num">${esc(fmt(t.ciclo))}</b><small>cierra el ${esc(dshort(t.proxCierre))}</small></div><div>Deuda total hoy<b class="num">${esc(fmt(t.deuda))}</b><small>uso de línea ${pct(t.uso)} · ideal 10%–30%</small></div></div></div>`; }).join('');
+  <div class="kpis"><div class="${t.falta > 0.5 ? 'hl' : ''}">Te falta pagar<b class="num">${esc(fmt(t.falta))}</b><small>${t.falta > 0.5 ? `antes del ${esc(dlong(t.limite))}` : '✔ Nada pendiente'}</small></div><div>Ciclo abierto<b class="num">${esc(fmt(t.ciclo))}</b><small>cierra el ${esc(dshort(t.proxCierre))}</small></div><div>Deuda total hoy<b class="num">${esc(fmt(t.deuda))}</b><small>uso de línea ${pct(t.uso)} · ideal 10%–30%${t.cuoP > 0.004 ? ` · incluye ${esc(fmt(t.cuoP))} de cuotas por venir` : ''}</small></div></div></div>`; }).join('') + cuotasCard();
 }
+/* ================= 🧾 COMPRAS EN CUOTAS =================
+   La compra entra COMPLETA a la tarjeta el día que compras (así cuadra con tu banco), pero NO cuenta como gasto.
+   Cada cuota se anota sola el día del cierre de tu tarjeta (cuando el banco te la cobra) y cuenta como gasto de ese mes.
+   Esas cuotas no vuelven a sumar a la deuda (ya estaba completa). */
+const SUB_CUO = 'Compra en cuotas (deuda)';
+const CUO = () => (C().cuotas ??= []);
+function cuotaPlan(q) {
+  const t = (C().tarjetas || []).find(x => x.c === q.c), d0 = pd(q.f), dim = (y, m) => new Date(y, m + 1, 0).getDate();
+  let fy = d0.getFullYear(), fm = d0.getMonth(), day;
+  if (t?.cierre) { day = t.cierre; if (ymd(new Date(fy, fm, Math.min(day, dim(fy, fm)))) <= q.f) fm++; } else { day = d0.getDate(); fm++; }
+  const amt = r2(q.tot / q.k), out = [];
+  for (let i = 0; i < q.k; i++) { const y = fy + Math.floor((fm + i) / 12), m = (fm + i) % 12; out.push({ i, f: ymd(new Date(y, m, Math.min(day, dim(y, m)))), m: i < q.k - 1 ? amt : r2(q.tot - amt * (q.k - 1)) }); }
+  return out;
+}
+// lo que aún no te cobran (cuotas por venir) de las compras en cuotas de una tarjeta, a una fecha
+function cuotaPend(cta, f = today()) { let v = 0; for (const q of CUO()) if (q.c === cta && q.f <= f) for (const x of cuotaPlan(q)) if (x.f > f) v += x.m; return r2(v); }
+function genCuotas() { let n = 0; const t0 = today();
+  for (const q of CUO()) { q.gen ??= -1; for (const x of cuotaPlan(q)) if (x.i > q.gen && x.f <= t0) {
+    S.D.movs.push({ id: uid(), f: x.f, c: q.c, d: `Cuota ${x.i + 1}/${q.k} ${q.n}`, cg: x.m, ab: 0, sm: q.sub || '', det: q.per ? '@' + q.per : '', nb: 1, cu: q.id, ci: x.i, ts: Date.now() + x.i }); q.gen = x.i; n++; } }
+  return n; }
+function ensureSubs() { const c = C(); c.subs ??= []; if (!c.subs.some(s => s.s === SUB_CUO)) c.subs.push({ s: SUB_CUO, c: 'Movimientos propios', t: 'Excluir', na: 'Sin definir', h: false, p: 0 }); }
+function cuotasCard() {
+  const L = CUO(); const t0 = today();
+  return `<div class="card" style="margin-top:14px"><div class="row sp"><h3 style="margin:0">🧾 Compras en cuotas</h3><button type="button" class="ghost" data-cuonew style="min-height:36px;padding:2px 12px">＋ Nueva</button></div>
+  <p class="xs sl" style="margin:4px 0 8px">La deuda entra completa a tu tarjeta (como en tu banco), pero en tu presupuesto solo cuenta la cuota de cada mes. Cada cuota se anota sola el día del cierre.</p>
+  ${L.length ? L.map(q => { const P = cuotaPlan(q), b = P.filter(x => x.f <= t0).length, falta = r2(P.filter(x => x.f > t0).reduce((t, x) => t + x.m, 0)), nx = P.find(x => x.f > t0);
+    return `<div style="padding:8px 0;border-top:1px solid var(--ln)"><div class="row sp"><b>${esc(q.n)}</b><button type="button" class="ghost xs" data-cuodel="${esc(q.id)}" style="min-height:30px;padding:2px 8px">Quitar</button></div><span class="xs sl">${esc(q.c)} · ${q.k} cuotas de ${esc(fmt(P[0].m))}${q.per ? ' · te lo devuelve @' + esc(q.per) : ''}</span>
+    <div class="bar" style="margin-top:6px"><i style="width:${b / q.k * 100}%;background:var(--g)"></i></div><span class="xs">${b ? `Cuota ${b} de ${q.k}` : 'Aún no te cobran la 1.ª'} · ${falta > 0.004 ? `te faltan <b class="num">${esc(fmt(falta))}</b>${nx ? ` · la siguiente el ${esc(dshort(nx.f))}` : ''}` : '✔ terminada'}</span></div>`; }).join('') : '<p class="sm sl" style="margin:0">No tienes compras en cuotas. Si compras algo en cuotas, anótalo aquí (no en el formulario normal).</p>'}</div>`;
+}
+function cuotaNew() {
+  const tcs = C().cuentas.filter(c => c.t === 'Tarjeta de crédito').map(c => c.n); if (!tcs.length) return toast('Primero añade tu tarjeta en Más → Cuentas');
+  dialog(`<h3>🧾 Nueva compra en cuotas</h3><div class="grid" style="gap:8px">
+  <div><label for="cu-n">¿Qué compraste?</label><input id="cu-n" placeholder="Ej. iPad para mi hermano"></div>
+  <div class="f2"><div><label for="cu-t">Monto total (S/)</label><input id="cu-t" inputmode="decimal" placeholder="3399"></div><div><label for="cu-k">N.º de cuotas</label><input id="cu-k" inputmode="numeric" value="12"></div></div>
+  <div class="f2"><div><label for="cu-c">Tarjeta</label><select id="cu-c">${tcs.map(c => opt(c)).join('')}</select></div><div><label for="cu-f">Fecha de compra</label><input id="cu-f" type="date" value="${today()}"></div></div>
+  <div><label for="cu-s">Subcategoría (para tu presupuesto)</label><select id="cu-s">${subOptions('', 'Elige')}</select></div>
+  <div><label for="cu-p">¿Alguien te lo devuelve? (opcional)</label><input id="cu-p" placeholder="Ej. Mamá"></div>
+  <p id="cu-pv" class="sm" style="margin:0"></p></div>
+  <div class="row" style="margin-top:10px"><button class="pri" id="cu-ok">Guardar</button><button data-close>Cancelar</button></div>`, d => {
+    const read = () => ({ id: uid(), n: $('cu-n').value.trim(), tot: num($('cu-t').value), k: Math.round(num($('cu-k').value)), c: $('cu-c').value, f: $('cu-f').value || today(), sub: $('cu-s').value, per: $('cu-p').value.trim().replace(/^@/, '').split(/\s+/)[0] || '' });
+    const pv = () => { const q = read(); if (!(q.tot > 0) || !(q.k >= 2)) { $('cu-pv').textContent = ''; return; } const P = cuotaPlan(q); $('cu-pv').innerHTML = `${q.k} cuotas de <b class="num">${esc(fmt(P[0].m))}</b> · la 1.ª entra en tu estado de cuenta del <b>${esc(dshort(P[0].f))}</b> y la última el ${esc(dshort(P.at(-1).f))}.${q.per ? ` Cada cuota quedará como que @${esc(q.per)} te la debe.` : ''}`; };
+    ['cu-t', 'cu-k', 'cu-c', 'cu-f', 'cu-p'].forEach(i => $(i).addEventListener('input', pv)); pv();
+    $('cu-p').addEventListener('change', () => { if ($('cu-p').value.trim() && [...$('cu-s').options].some(o => o.value === 'Préstamo o favor (se devuelve)')) { $('cu-s').value = 'Préstamo o favor (se devuelve)'; toast('Como te lo devuelven, lo puse como «Préstamo o favor»: no cuenta como gasto tuyo'); } });
+    $('cu-ok').onclick = () => { const q = read(); if (!q.n) return toast('Escribe qué compraste'); if (!(q.tot > 0)) return toast('Escribe el monto total'); if (!(q.k >= 2 && q.k <= 60)) return toast('Pon entre 2 y 60 cuotas'); if (!q.sub) return toast('Elige la subcategoría');
+      if (q.per && !(C().personas || []).some(p => p.n.toLowerCase() === q.per.toLowerCase())) (C().personas ??= []).push({ n: q.per, sd: 0 });
+      ensureSubs(); q.gen = -1; CUO().push(q);
+      S.D.movs.push({ id: uid(), f: q.f, c: q.c, d: `${q.n} (${q.k} cuotas)`, cg: q.tot, ab: 0, sm: SUB_CUO, det: 'compra en cuotas', cq: q.id, ts: Date.now() });
+      const n = genCuotas(); d.close(); changed(true); toast(`Guardado ✓${n ? ` · ya anoté ${n} cuota${n === 1 ? '' : 's'} cobrada${n === 1 ? '' : 's'}` : ''}`); };
+  });
+}
+function cuotaDel(id) { const q = CUO().find(x => x.id === id); if (!q) return;
+  ask(`¿Quitar «${q.n}»?`, 'Se borran la compra y sus cuotas anotadas. Úsalo solo si la anotaste mal (si ya la terminaste de pagar, déjala: no molesta).', 'Sí, quitar', () => { S.D.movs = S.D.movs.filter(m => m.cq !== id && m.cu !== id); C().cuotas = CUO().filter(x => x.id !== id); changed(true); toast('Quitada'); }); }
+
+/* ================= 📌 FIJOS DEL MES EN UN TOQUE ================= */
+const FIJ = () => (C().fijos ??= []);
+function fijosCard() { const ym = today().slice(0, 7), L = FIJ();
+  if (!L.length) return C().fijosNo ? '' : `<div class="alert" style="background:var(--cd);color:var(--ink)">📌 <b>Tus fijos en un toque:</b> arma la lista de lo que pagas todos los meses (aporte, internet, celular…) y cada mes los anotas de golpe.<div class="row" style="gap:8px;margin-top:8px"><button type="button" class="pri" data-fijosed style="flex:1">Armar mi lista</button><button type="button" class="ghost" data-fijosno style="flex:1">Ahora no</button></div></div>`;
+  if (C().fijosMes?.[ym]) return '';
+  const tot = L.reduce((t, x) => t + (+x.m || 0), 0);
+  return `<button type="button" class="alert" data-fijos style="width:100%;text-align:left;background:#e0f2fe;color:#101418">📌 Anota tus <b>${L.length} fijos de ${esc(MESL[+ym.slice(5) - 1])}</b> (${esc(fmt0(tot))}) · un toque</button>`; }
+function fijosDlg() { const ym = today().slice(0, 7), L = FIJ(), cs = cuentas();
+  const ya = x => S.D.movs.some(m => m._k.ym === ym && !m.nb && (m.fj === x.id || (norm2(m.d) === norm2(x.d) && (x.sm ? m._k.sub === x.sm : true))));
+  dialog(`<h3>📌 Fijos de ${esc(MESL[+ym.slice(5) - 1])}</h3><p class="xs sl" style="margin:0">Marca los que ya pagaste o vas a pagar. Si un monto cambió, corrígelo aquí.</p>
+  <div style="margin-top:8px">${L.map((x, i) => { const y = ya(x); return `<div style="display:grid;grid-template-columns:auto 1fr 96px;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--ln)"><input type="checkbox" data-fk="${i}" ${y ? '' : 'checked'} style="width:22px;min-height:22px" aria-label="Anotar ${esc(x.d)}"><span><b class="sm">${esc(x.d)}</b><br><span class="xs sl">${esc(x.c)}${y ? ' · <span class="pos">ya anotado este mes</span>' : ''}</span></span><input data-fm="${i}" inputmode="decimal" value="${(+x.m).toFixed(2)}" aria-label="Monto ${esc(x.d)}" style="text-align:right"></div>`; }).join('')}</div>
+  <div style="margin-top:8px"><label for="fj-f">Fecha</label><input id="fj-f" type="date" value="${today()}"></div>
+  <div class="row" style="margin-top:10px"><button class="pri" id="fj-ok">Anotar los marcados</button><button class="ghost" id="fj-ed">✎ Editar mi lista</button></div><button class="ghost" id="fj-ya" style="margin-top:6px">Ya los anoté todos este mes</button>`, d => {
+    $('fj-ed').onclick = () => fijosEdit();
+    $('fj-ya').onclick = () => { (C().fijosMes ??= {})[ym] = 1; save(); d.close(); render(); toast('Listo, hasta el próximo mes'); };
+    $('fj-ok').onclick = () => { const f = $('fj-f').value || today(), ts = Date.now(), add = [];
+      L.forEach((x, i) => { if (!d.querySelector(`[data-fk="${i}"]`).checked) return; const m = num(d.querySelector(`[data-fm="${i}"]`).value); if (!(m > 0)) return; add.push({ id: uid(), f, c: cs.includes(x.c) ? x.c : cs[0], d: x.d, cg: m, ab: 0, sm: x.sm || '', det: x.det || '', fj: x.id, ts: ts + i }); });
+      if (!add.length) return toast('Marca al menos uno'); S.D.movs.push(...add); (C().fijosMes ??= {})[ym] = 1; d.close(); changed(false);
+      toast(`${add.length} fijo${add.length === 1 ? '' : 's'} anotado${add.length === 1 ? '' : 's'} ✓`, () => { const ids = new Set(add.map(a => a.id)); S.D.movs = S.D.movs.filter(m => !ids.has(m.id)); delete C().fijosMes[ym]; changed(false); toast('Deshecho'); }); };
+  }); }
+const norm2 = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+function fijosEdit() { const L = FIJ().map(x => ({ ...x })), cs = cuentas();
+  const draw = () => dialog(`<h3>✎ Mis fijos</h3><p class="xs sl" style="margin:0">Lo que pagas todos los meses. El nombre es como quieres que salga en tus movimientos.</p>
+  <div id="fe-l">${L.map((x, i) => `<div class="grid" style="gap:6px;padding:10px 0;border-bottom:1px solid var(--ln)"><div class="f2"><input data-e="d" data-i="${i}" value="${esc(x.d)}" placeholder="Ej. Internet Movistar" aria-label="Nombre"><input data-e="m" data-i="${i}" inputmode="decimal" value="${x.m ? (+x.m).toFixed(2) : ''}" placeholder="Monto" aria-label="Monto"></div><div class="f2"><select data-e="c" data-i="${i}" aria-label="Cuenta">${cs.map(c => opt(c, c, c === x.c)).join('')}</select><select data-e="sm" data-i="${i}" aria-label="Subcategoría">${subOptions(x.sm)}</select></div><button type="button" class="ghost xs" data-fdel="${i}" style="color:var(--r);min-height:32px">Quitar</button></div>`).join('') || '<p class="sm sl">Aún no hay fijos.</p>'}</div>
+  <div class="row" style="margin-top:8px"><button type="button" id="fe-add">＋ Añadir uno</button><button type="button" class="ghost" id="fe-sug">✨ Sugerir de mis movimientos</button></div>
+  <div class="row" style="margin-top:10px"><button class="pri" id="fe-ok">Guardar lista</button><button data-close>Cancelar</button></div>`, d => {
+    const sync = () => d.querySelectorAll('[data-e]').forEach(el => { const x = L[+el.dataset.i]; x[el.dataset.e] = el.dataset.e === 'm' ? num(el.value) : el.value; });
+    $('fe-add').onclick = () => { sync(); L.push({ id: uid(), d: '', m: 0, c: S.D.meta?.lastCta || cs[0], sm: '' }); draw(); };
+    d.querySelector('#fe-l').onclick = e => { const b = e.target.closest('[data-fdel]'); if (!b) return; sync(); L.splice(+b.dataset.fdel, 1); draw(); };
+    $('fe-sug').onclick = () => { sync(); const desde = addDays(today(), -62), seen = new Set(L.map(x => norm2(x.d))); let k = 0;
+      for (const m of S.D.movs) { if (m.f < desde || m.nb || !(m._k.gc > 0) || grupo(m._k.sub) !== 'Fijos') continue; const key = norm2(m.d); if (seen.has(key)) continue; seen.add(key); L.push({ id: uid(), d: m.d, m: m._k.gc, c: m.c, sm: m.sm || m._k.sub }); k++; }
+      draw(); toast(k ? `Agregué ${k} de tus gastos fijos de los últimos 2 meses: revisa montos y quita los que no van` : 'No encontré gastos fijos recientes: añádelos a mano'); };
+    $('fe-ok').onclick = () => { sync(); const ok = L.filter(x => x.d.trim() && x.m > 0); C().fijos = ok.map(x => ({ id: x.id || uid(), d: x.d.trim(), m: r2(x.m), c: x.c, sm: x.sm || '' })); save(); d.close(); render(); toast(`Lista guardada · ${ok.length} fijo${ok.length === 1 ? '' : 's'}`); };
+  }); draw(); }
+
+/* ================= ⚡ GASTOS FRECUENTES: un toque y queda anotado ================= */
+function frecuentes() {
+  const desde = addDays(today(), -90), G = new Map(), no = new Set(C().frecNo || []);
+  for (const m of S.D.movs) { if (m.f < desde || m.nb || m.cq || m.fj || !(m._k.gc > 0) || m._k.per.length) continue; const sub = m.sm || m._k.sub, key = norm2(m.d) + '|' + m.c + '|' + sub; if (no.has(key)) continue;
+    const o = G.get(key) || { key, d: m.d, c: m.c, sm: sub, n: 0, am: new Map(), last: '' }; o.n++; o.am.set(m._k.gc, (o.am.get(m._k.gc) || 0) + 1); if (m.f > o.last) o.last = m.f; G.set(key, o); }
+  return [...G.values()].map(o => { const [a, c] = [...o.am].sort((x, y) => y[1] - x[1] || (y[0] < x[0] ? -1 : 1))[0]; return { ...o, m: a, mc: c }; }).filter(o => o.n >= 3 && o.mc >= 2).sort((a, b) => b.n - a.n || (a.last < b.last ? 1 : -1)).slice(0, 6);
+}
+function frecRender() { const el = $('f-frec'); if (!el) return; const L = frecuentes(); S.frec = L;
+  el.innerHTML = L.length ? `<p class="xs sl" style="margin:0 0 4px">⚡ Toca y queda anotado (hoy):</p><div class="chips">${L.map((o, i) => `<button type="button" class="chip" data-frec="${i}" style="border:1.5px solid var(--ln);background:var(--bg);cursor:pointer;font:inherit;font-weight:700;min-height:40px;padding:6px 12px">${SUBICO[o.sm] || '⚡'} ${esc(o.d.length > 16 ? o.d.slice(0, 15) + '…' : o.d)} ${esc(Number.isInteger(o.m) ? fmt0(o.m) : fmt(o.m))}</button>`).join('')}</div>` : ''; el.hidden = !L.length || S.ft !== 'g'; }
+
+/* ================= 📅 PASAR FECHAS AL CALENDARIO DEL IPHONE (.ics) ================= */
+function icsFile() {
+  const ev = [], esc2 = s => String(s).replace(/[\\;,]/g, m => '\\' + m).replace(/\n/g, '\\n'), dt = f => f.replace(/-/g, ''), stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+  const add = (uidk, f, tit, desc = '', rr = '', hora = '', alarmDays = 1) => { const st = hora ? `DTSTART;TZID=America/Lima:${dt(f)}T${hora}00` : `DTSTART;VALUE=DATE:${dt(f)}`, en = hora ? '' : `DTEND;VALUE=DATE:${dt(addDays(f, 1))}`;
+    ev.push(['BEGIN:VEVENT', `UID:dodo-${String(uidk).replace(/[^\w-]/g, '')}@dodo`, `DTSTAMP:${stamp}`, st, en, rr ? 'RRULE:' + rr : '', `SUMMARY:${esc2(tit)}`, desc ? `DESCRIPTION:${esc2(desc)}` : '', 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc2(tit)}`, hora ? 'TRIGGER:PT0M' : (alarmDays ? `TRIGGER:-PT${24 * alarmDays - 9}H` : 'TRIGGER:PT9H'), 'END:VALARM', 'END:VEVENT'].filter(Boolean).join('\r\n')); };
+  const t0 = today(), y0 = +t0.slice(0, 4), m0 = +t0.slice(5, 7) - 1; let n = 0;
+  for (const t of C().tarjetas || []) if (t.pago) for (let k = 0; k < 12; k++) { const d = new Date(y0, m0 + k, Math.min(t.pago, new Date(y0, m0 + k + 1, 0).getDate())), f = ymd(d); if (f < t0) continue; add(`pago-${t.c}-${f}`, f, `💳 Pagar ${t.n || t.c}`, 'Revisa en Dodo cuánto pagar (Hoy o Análisis → Tarjetas). Paga el total, nunca el mínimo.', '', '', 2); n++; }
+  add('respaldo-semanal', (() => { let d = pd(t0); while (d.getDay() !== 0) d.setDate(d.getDate() + 1); return ymd(d); })(), '☁ Dodo: cuadrar cuentas y respaldar', 'Análisis → Cuentas → Cuadrar todas mis cuentas. Luego Más → Respaldar → OneDrive → E.C.', 'FREQ=WEEKLY;BYDAY=SU', '2000'); n++;
+  const nm = ymd(new Date(y0, m0 + 1, 1));
+  if (FIJ().length) { add('fijos-mes', nm, '📌 Dodo: anota tus fijos del mes', 'Abre Dodo → Hoy → «Anota tus fijos».', 'FREQ=MONTHLY;BYMONTHDAY=1', '0900'); n++; }
+  add('fotos-mes', ymd(new Date(y0, m0 + 1, 2)), '📸 Dodo: respalda tus fotos del mes pasado', 'Metas → Mi día → Respaldar fotos.', 'FREQ=MONTHLY;BYMONTHDAY=2', '2000'); n++;
+  add('cierre-anio', `${y0}-12-31`, '🎉 Dodo: cierre del año', 'Anota todo, cuadra todas tus cuentas, respalda y descarga tu Excel del año.', 'FREQ=YEARLY', '1800'); n++;
+  add('utilidades', `${m0 >= 5 ? y0 + 1 : y0}-05-15`, '💰 ¿Llegaron tus utilidades?', 'Si llegaron, anótalas en Dodo con la empresa en Detalle.', 'FREQ=YEARLY', '', 0); n++;
+  for (const a of [...(C().agenda || []), ...(C().plan?.cal || [])]) if (!a.ok && a.f >= t0 && a.q) { add(`ag-${a.f}-${norm2(a.q).slice(0, 20).replace(/\W/g, '')}`, a.f, `📌 ${a.q}${a.m ? ' · ' + fmt0(a.m) : ''}`, 'De tu Agenda en Dodo'); n++; }
+  const fold = l => { const enc = new TextEncoder(); if (enc.encode(l).length <= 74) return l; const out = []; let cur = '', n = 0; for (const ch of l) { const b = enc.encode(ch).length; if (n + b > 73) { out.push(cur); cur = ' '; n = 1; } cur += ch; n += b; } out.push(cur); return out.join('\r\n'); };
+  const txt = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Dodo//ES', 'CALSCALE:GREGORIAN', 'BEGIN:VTIMEZONE', 'TZID:America/Lima', 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:-0500', 'TZOFFSETTO:-0500', 'TZNAME:-05', 'END:STANDARD', 'END:VTIMEZONE', ...ev, 'END:VCALENDAR'].join('\r\n').split('\r\n').map(fold).join('\r\n');
+  return { file: new File([txt], 'Dodo_fechas.ics', { type: 'text/calendar' }), n };
+}
+async function exportCal() { const { file, n } = icsFile(); C().icsF = today(); save(); await shareFile(file, `Listo · ${n} recordatorios. Ábrelo y toca «Añadir todo»`); }
+
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (t.closest('[data-cuonew]')) return cuotaNew();
+  const cd = t.closest('[data-cuodel]'); if (cd) return cuotaDel(cd.dataset.cuodel);
+  if (t.closest('[data-fijos]')) return fijosDlg();
+  if (t.closest('[data-fijosed]')) return fijosEdit();
+  if (t.closest('[data-fijosno]')) { C().fijosNo = 1; save(); render(); return toast('Ok · puedes armarla cuando quieras en Más'); }
+  if (t.closest('[data-ics]')) return exportCal();
+  const fr = t.closest('[data-frec]'); if (fr) { const o = S.frec?.[+fr.dataset.frec]; if (!o) return; const m = { id: uid(), f: today(), c: o.c, d: o.d, cg: o.m, ab: 0, sm: o.sm, det: '', ts: Date.now() }; S.D.movs.push(m); changed(false);
+    return toast(`Anotado: ${o.d} ${fmt(o.m)}`, () => { S.D.movs = S.D.movs.filter(x => x.id !== m.id); changed(false); toast('Deshecho'); }); }
+});
+
 /* SUELDOS: concepto de cada pago (sale del Detalle que escribes: «grati», «liquidación», «utilidades», «quincena»…) */
 function supEmp(m) { const emp = C().empresas || [], t = ((m.det || '') + ' ' + m.d).toUpperCase(); return emp.find(x => t.includes(String(x).toUpperCase())) || 'Sin empresa'; }
 function supCon(m) {
@@ -1597,8 +1731,9 @@ document.addEventListener('click', e => { const s = e.target.closest('#v-hoy [da
 /* ---------- MÁS ---------- */
 function renderMas() {
   const c = C(), lb = S.D.meta?.lastBackup;
-  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v9.2 · 27 dic 2026</span></div><div class="menu">
+  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v9.3 · 27 dic 2026</span></div><div class="menu">
   <div class="card"><h3>☁ Respaldo</h3><p class="sm sl" style="margin:0">${lb ? 'Último: ' + esc(new Date(lb).toLocaleString('es-PE')) : 'Aún no respaldas.'} Se guarda un archivo cifrado con tu PIN. En el menú elige la app <b>OneDrive</b> → E.C.</p><button class="pri" id="x-bk">Respaldar ahora</button><button id="x-rs">Restaurar desde un respaldo</button><button class="ghost" id="x-patch">Cargar un complemento</button></div>
+  <div class="card"><h3>📅 Calendario, fijos y cuotas</h3><p class="sm sl" style="margin:0">Manda a tu Calendario del iPhone las fechas importantes (pago de tarjetas, respaldo semanal, fijos, fotos, cierre del año y tu Agenda) para que tu iPhone te avise aunque no abras Dodo.${C().icsF ? ' Último envío: ' + esc(dshort(C().icsF)) + '. Si lo vuelves a enviar, borra antes el calendario anterior para no duplicar.' : ''}</p><button class="pri" data-ics>📅 Pasar fechas a mi Calendario</button><button data-fijosed>📌 Mis fijos del mes</button><button data-cuonew>🧾 Nueva compra en cuotas</button></div>
   <div class="card"><h3>📊 Excel</h3><p class="sm sl" style="margin:0">Descarga un Excel con el formato de tu Finanzas_Personales: Panel, Movimientos (mismas columnas), Gastos del mes, Resumen por año, Categorías, Comercios, Cuentas, Me deben, Diario, Presupuesto, Reglas y Config, con sus colores.</p><button class="pri" id="x-xl">Descargar Excel</button><button id="x-paste">Pegar filas desde Excel o del banco</button></div>
   <div class="card"><h3>🎉 Año nuevo</h3><p class="sm sl" style="margin:0">Cada diciembre: arma tu plan, presupuesto, Mi y Aprendizaje del año siguiente. Tu historia no se toca.</p>${(C().plan?.anio || 0) > yearNow() || ((C().plan?.anio || 0) === yearNow() && new Date().getMonth() < 11) ? `<button class="pri" disabled>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button><p class="xs sl" style="margin:0">Se activa el 1 de diciembre de ${C().plan?.anio || yearNow()}.</p>` : `<button class="pri" data-newyear>Armar mi ${(C().plan?.anio || yearNow()) + 1}</button>`}</div>
   <div class="card"><h3>🔒 Seguridad</h3><p class="sm sl" style="margin:0">Tus datos viven solo en este iPhone, cifrados. Dodo se bloquea sola tras 5 minutos fuera.</p>${S.bio ? '<p class="sm" style="margin:0">🙂 Face ID activado</p><button id="x-biooff">Desactivar Face ID</button>' : '<button class="pri" id="x-bio">🙂 Activar Face ID</button>'}<button id="x-pin">Cambiar PIN</button><button id="x-lock">Bloquear ahora</button><button class="del" id="x-wipe">Borrar todo de este iPhone</button></div>

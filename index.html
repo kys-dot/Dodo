@@ -126,6 +126,7 @@ dialog{border:0;border-radius:18px;padding:0;width:min(560px,calc(100% - 20px));
  <form id="f" class="card grid" autocomplete="off" style="align-content:start">
   <div class="row sp"><h2>Anotar</h2><span class="xs sl" id="f-racha"></span></div>
   <div class="seg" role="group" aria-label="Tipo"><button type="button" data-t="g" aria-pressed="true">Gasto</button><button type="button" data-t="i">Ingreso</button><button type="button" data-t="t">Entre mis cuentas</button></div>
+  <div id="f-frec" hidden></div>
   <div><label for="f-monto">Monto (S/)</label><input id="f-monto" class="monto num" inputmode="decimal" placeholder="0.00"></div>
   <div id="f-descw"><label for="f-desc">Descripción (como sale en el banco o Yape)</label><input id="f-desc" list="dl-desc" placeholder="Ej. PLAZA VEA, Yape Ana, UBER"></div>
   <div class="f2"><div><label for="f-cta" id="f-ctal">Cuenta</label><select id="f-cta"></select></div><div id="f-destw" hidden><label for="f-dest">A la cuenta</label><select id="f-dest"></select></div><div id="f-fechaw"><label for="f-fecha">Fecha</label><input id="f-fecha" type="date"></div></div>

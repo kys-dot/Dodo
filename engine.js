@@ -112,6 +112,7 @@
       if (untilDate && m.f > untilDate) continue;
       const o = lastOpen.get(m.c);
       if (o && m.f < o) continue;
+      if (m.nb) continue; // cuota de una compra en cuotas: cuenta como gasto del mes, pero la deuda ya entró completa el día de la compra
       bal.set(m.c, (bal.get(m.c) || 0) + m._k.neto);
       if (!last.has(m.c) || m.f > last.get(m.c)) last.set(m.c, m.f);
     }
