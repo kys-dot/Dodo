@@ -457,7 +457,10 @@ function exifIn(buf) {
 }
 function nameDate(n) {
   const m = /(20\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?!\d)/.exec(n || '');
-  return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  // nombres con la hora en número (Facebook, Instagram, algunas apps): FB_IMG_1707912345678.jpg
+  const e = /(?<!\d)(1[5-9]\d{8})(\d{3})?(?!\d)/.exec(n || ''); if (e) { const d = new Date(+e[1] * 1000); if (d.getFullYear() >= 2018 && d.getFullYear() <= 2035) return ymd(d); }
+  return null;
 }
 async function fileDate(f) {
   try { let d = exifIn(await f.slice(0, 524288).arrayBuffer()); if (!d && f.size > 524288) d = exifIn(await f.slice(Math.max(524288, f.size - 262144)).arrayBuffer()); if (d) return d; } catch { }
@@ -579,18 +582,35 @@ function fotoDia(d, back) {
   draw();
 }
 function sinAlert() { const n = SIN().length; return n ? `<button type="button" class="alert" data-fxsin style="width:100%;text-align:left;margin-top:10px;background:#fff4d6;color:#101418">${sinTxt()} · toca para ubicarlas</button>` : ''; }
+// ✨ ¿De qué día es? Dodo guarda las fotos en el orden en que las elegiste (casi siempre el orden de la galería).
+// Una foto sin fecha que quedó entre fotos del mismo día, casi seguro es de ese día. También mira el nombre del archivo.
+const idT = id => { const t = parseInt(String(id).slice(0, -5), 36); return isFinite(t) ? t : 0; };
+function sugFechas(L) {
+  const D = [], out = new Map(), t0 = today(), W = 10 * 60 * 1000;
+  for (const [d, x] of Object.entries(FX())) for (const p of x.ph || []) D.push([idT(p.id), d]);
+  for (const p of SIN()) if (p.fd) D.push([idT(p.id), p.fd]);
+  D.sort((a, b) => a[0] - b[0]);
+  for (const p of L) { const nd = nameDate(p.nm); if (nd && nd <= t0) { out.set(p.id, { d: nd, a: 1 }); continue; }
+    const t = idT(p.id); if (!t || !D.length) continue; let lo = 0, hi = D.length; while (lo < hi) { const m = (lo + hi) >> 1; if (D[m][0] < t) lo = m + 1; else hi = m; }
+    const pv = D[lo - 1] && t - D[lo - 1][0] < W ? D[lo - 1] : null, nx = D[lo] && D[lo][0] - t < W ? D[lo] : null;
+    if (pv && nx && pv[1] === nx[1]) out.set(p.id, { d: pv[1], a: 1 }); else if (pv || nx) out.set(p.id, { d: (pv || nx)[1], a: 0 }); }
+  return out;
+}
 function fotosSin(back) {
   let selS = new Set();
-  const draw = () => { const L = soloSin(), WD = [...new Set(SIN().filter(p => p.fd).map(p => p.fd))].sort(); if (!L.length && !WD.length) { $('dlg').close(); toast('¡Listo! Ya no quedan fotos por ubicar ✓'); (back || render)(); return; }
+  const draw = () => { const L0 = soloSin(), SG = sugFechas(L0), L = L0.slice().sort((a, b) => ((SG.get(a.id)?.d || '9999') < (SG.get(b.id)?.d || '9999') ? -1 : (SG.get(a.id)?.d || '9999') > (SG.get(b.id)?.d || '9999') ? 1 : idT(a.id) - idT(b.id))), GR = new Map(); for (const p of L) { const g = SG.get(p.id); if (g) { const o = GR.get(g.d) || { d: g.d, ids: [], seg: 0 }; o.ids.push(p.id); o.seg += g.a; GR.set(g.d, o); } } const segN = [...SG.values()].filter(g => g.a).length, WD = [...new Set(SIN().filter(p => p.fd).map(p => p.fd))].sort(); if (!L.length && !WD.length) { $('dlg').close(); toast('¡Listo! Ya no quedan fotos por ubicar ✓'); (back || render)(); return; }
     dialog(`<div class="row sp" style="flex-wrap:nowrap;gap:8px"><h3 style="margin:0;flex:1">📥 Fotos por ubicar</h3><button class="ghost" data-close aria-label="Cerrar">✕</button></div>
     ${WD.length ? `<div style="padding:10px;border-radius:12px;background:color-mix(in srgb,var(--y) 18%,var(--cd))"><p class="sm" style="margin:0 0 6px"><b>⏳ Esperan lugar en su día</b> <span class="xs sl">· Dodo sabe la fecha, pero el día ya tenía ${FOTO_MAX}</span></p><div class="chips">${WD.map(d => `<button type="button" class="chip" data-fwd="${d}" style="border:0;cursor:pointer;font:inherit;font-weight:700;min-height:36px">📅 ${esc(dshort(d))}${d.slice(0, 4) !== today().slice(0, 4) ? ' ' + d.slice(0, 4) : ''} · ${ESP(d).length}</button>`).join('')}</div><p class="xs sl" style="margin:6px 0 0">Toca un día: ahí eliges cuál cambiar.</p></div>` : ''}
     ${L.length ? `<p class="sm" style="margin:6px 0 0"><b>📥 Sin fecha (${L.length})</b></p><p class="sm sl" style="margin:0">Estas fotos no traían su fecha (capturas, WhatsApp, descargas…). Toca las que son del mismo día, elige la fecha y muévelas.</p>
+    ${GR.size ? `<div style="padding:10px;border-radius:12px;background:color-mix(in srgb,var(--g) 12%,var(--cd));margin-top:6px"><p class="sm" style="margin:0 0 6px"><b>✨ Dodo cree que son de estos días</b> <span class="xs sl">· por el orden en que las elegiste y su nombre</span></p><div class="chips">${[...GR.values()].sort((a, b) => a.d < b.d ? -1 : 1).map(g => `<button type="button" class="chip" data-sg="${g.d}" style="border:0;cursor:pointer;font:inherit;font-weight:700;min-height:36px">${g.seg === g.ids.length ? '📅' : '≈'} ${esc(dshort(g.d))}${g.d.slice(0, 4) !== today().slice(0, 4) ? ' ' + g.d.slice(0, 4) : ''} · ${g.ids.length}</button>`).join('')}</div><p class="xs sl" style="margin:6px 0 0">Toca un día: se eligen esas fotos y la fecha. Revisa que sean de ese día (quita las que no) y toca <b>📅 Mover</b>. ≈ = menos seguro.</p>${segN ? `<button type="button" class="pri" id="fs-seg" style="margin-top:8px;width:100%">✨ ${segN === 1 ? 'Ubicar la más segura' : `Ubicar las ${segN} más seguras`} de un toque</button>` : ''}</div>` : ''}
     <div class="fx-sin">${L.map((p, i) => `<button type="button" class="fx-t" data-si="${i}" aria-pressed="${selS.has(p.id)}" aria-label="Foto ${i + 1}${p.nm ? ' ' + esc(p.nm) : ''}"><img data-ph="${esc(p.id)}" alt=""></button>`).join('')}</div>
     <p class="xs sl" style="margin:0">${selS.size ? `${selS.size} elegida${selS.size === 1 ? '' : 's'}` : 'Ninguna elegida'}</p>
     <div class="row" style="gap:6px;flex-wrap:nowrap"><input type="date" id="fs-d" value="${esc(S.fxLast || '')}" aria-label="Día" style="flex:1"><button type="button" class="pri" id="fs-mv">📅 Mover</button></div>
     <button type="button" class="ghost" id="fs-del" style="color:var(--r)">🗑 Quitar las elegidas</button>` : ''}`, dl => {
       dl.querySelectorAll('[data-fwd]').forEach(b => b.onclick = () => fotoDia(b.dataset.fwd, () => fotosSin(back)));
       if (!L.length) return;
+      dl.querySelectorAll('[data-sg]').forEach(b => b.onclick = () => { const g = GR.get(b.dataset.sg); selS = new Set(g.ids); S.fxLast = g.d; draw(); setTimeout(() => dl.querySelector('.fx-t[aria-pressed="true"]')?.scrollIntoView({ block: 'center' }), 60); });
+      if ($('fs-seg')) $('fs-seg').onclick = () => ask(`¿Ubicar ${segN} fotos?`, 'Van al día que Dodo cree con más seguridad (quedaron entre fotos de ese mismo día, o su nombre tiene la fecha). Después puedes revisarlas en cada día y moverlas si alguna no va.', 'Sí, ubicarlas', () => { let k = 0, w = 0; for (const p of SIN().filter(q => !q.fd && SG.get(q.id)?.a)) { const d = SG.get(p.id).d, y2 = (FX()[d] ??= { ph: [] }); y2.ph ??= []; if (y2.ph.length < FOTO_MAX) { const { nm, fd, ...rec } = p; y2.ph.push(rec); p._mv = 1; k++; } else { p.fd = d; w++; } } S.D.fotosSin = SIN().filter(q => !q._mv); save(); toast(`${k} fotos ubicadas ✓${w ? ` · ${w} esperan lugar (día lleno)` : ''}`); selS = new Set(); draw(); });
       dl.querySelector('.fx-sin').onclick = e => { const b = e.target.closest('[data-si]'); if (!b) return; const id = L[+b.dataset.si].id; selS.has(id) ? selS.delete(id) : selS.add(id); const dv = $('fs-d').value; draw(); $('fs-d').value = dv; };
       $('fs-mv').onclick = () => { const nd = $('fs-d').value; if (!selS.size) return toast('Primero toca las fotos que quieres mover'); if (!/^\d{4}-\d{2}-\d{2}$/.test(nd)) return toast('Elige el día en la fecha'); const y2 = (FX()[nd] ??= { ph: [] }); y2.ph ??= []; let k = 0, w = 0; for (const p of SIN().filter(q => selS.has(q.id))) { if (y2.ph.length < FOTO_MAX) { const { nm, fd, ...rec } = p; y2.ph.push(rec); k++; } else { p.fd = nd; w++; } selS.delete(p.id); } S.D.fotosSin = SIN().filter(q => !y2.ph.some(r => r.id === q.id)); S.fxLast = nd; save(); toast(`${k} foto${k === 1 ? '' : 's'} al ${dshort(nd)} ✓${w ? ` · ${w} esperan lugar (el día llegó a ${FOTO_MAX})` : ''}`); draw(); };
       $('fs-del').onclick = async () => { if (!selS.size) return toast('Primero toca las fotos que quieres quitar'); for (const id of selS) await delFoto(id); S.D.fotosSin = SIN().filter(q => !selS.has(q.id)); selS = new Set(); save(); toast('Quitadas de Dodo (siguen en tu galería)'); draw(); };
@@ -1747,7 +1767,7 @@ document.addEventListener('click', e => { const s = e.target.closest('#v-hoy [da
 /* ---------- MÁS ---------- */
 function renderMas() {
   const c = C(), lb = S.D.meta?.lastBackup;
-  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v9.4 · 27 dic 2026</span></div><div class="menu">
+  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v9.5 · 27 dic 2026</span></div><div class="menu">
   <div class="card"><h3>☁ Respaldo</h3><p class="sm sl" style="margin:0">${lb ? 'Último: ' + esc(new Date(lb).toLocaleString('es-PE')) : 'Aún no respaldas.'} Se guarda un archivo cifrado con tu PIN. En el menú elige la app <b>OneDrive</b> → E.C.</p><button class="pri" id="x-bk">Respaldar ahora</button><button id="x-rs">Restaurar desde un respaldo</button><button class="ghost" id="x-patch">Cargar un complemento</button></div>
   <div class="card"><h3>📅 Calendario, fijos y cuotas</h3><p class="sm sl" style="margin:0">Manda a tu Calendario del iPhone las fechas importantes (pago de tarjetas, respaldo semanal, fijos, fotos, cierre del año y tu Agenda) para que tu iPhone te avise aunque no abras Dodo.${C().icsF ? ' Último envío: ' + esc(dshort(C().icsF)) + '. Si lo vuelves a enviar, borra antes el calendario anterior para no duplicar.' : ''}</p><button class="pri" data-ics>📅 Pasar fechas a mi Calendario</button><button data-fijosed>📌 Mis fijos del mes</button><button data-cuonew>🧾 Nueva compra en cuotas</button></div>
   <div class="card"><h3>📊 Excel</h3><p class="sm sl" style="margin:0">Descarga un Excel con el formato de tu Finanzas_Personales: Panel, Movimientos (mismas columnas), Gastos del mes, Resumen por año, Categorías, Comercios, Cuentas, Me deben, Diario, Presupuesto, Reglas y Config, con sus colores.</p><button class="pri" id="x-xl">Descargar Excel</button><button id="x-paste">Pegar filas desde Excel o del banco</button></div>
