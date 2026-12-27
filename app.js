@@ -47,7 +47,8 @@ async function openWithPin(blob, pin) {
 let idb;
 function db() { return idb ??= new Promise((ok, ko) => { const r = indexedDB.open('dodo', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); }); }
 async function kvGet(k) { const d = await db(); return new Promise((ok, ko) => { const r = d.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); }); }
-async function kvSet(k, v) { const d = await db(); return new Promise((ok, ko) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => ok(); t.onerror = () => ko(t.error); }); }
+async function kvSet(k, v) { const d = await db(); return new Promise((ok, ko) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => ok(); t.onerror = () => ko(t.error); t.onabort = () => ko(t.error || new Error('sin espacio')); }); }
+async function kvKeys(pre) { const d = await db(); return new Promise(ok => { const r = d.transaction('kv').objectStore('kv').getAllKeys(IDBKeyRange.bound(pre, pre + '\uffff')); r.onsuccess = () => ok(r.result || []); r.onerror = () => ok([]); }); }
 async function kvDelPre(pre) { const d = await db(); return new Promise(ok => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').delete(IDBKeyRange.bound(pre, pre + '\uffff')); t.oncomplete = () => ok(); t.onerror = () => ok(); }); }
 async function kvDel(k) { const d = await db(); return new Promise(ok => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k); t.oncomplete = () => ok(); }); }
 
@@ -74,7 +75,7 @@ function lockScreen(html) { $('lock').style.display = 'flex'; LB.innerHTML = log
 function unlocked() { $('lock').style.display = 'none'; ['hdr', 'nav', 'app'].forEach(i => $(i).hidden = false); route(); }
 async function boot() {
   let v = null;
-  try { v = await kvGet('vault'); } catch (e) { lockScreen(`<h1>Dodo</h1><p>Este navegador no deja guardar datos (${esc(e.message)}). Abre Dodo desde su ícono.</p>`); return; }
+  try { v = await kvGet('vault'); } catch (e) { lockScreen(`<h1>Dodo</h1><p>Dodo no pudo abrir tus datos. <b>No se borraron.</b></p><p class="sm">Casi siempre es porque <b>tu iPhone se quedó sin espacio</b>. Libera espacio (Ajustes → General → Almacenamiento del iPhone), cierra Dodo por completo y vuelve a abrirla.</p><p class="xs">Si abriste Dodo desde Safari, ábrela desde su ícono. (Detalle: ${esc(e.message)})</p>`); return; }
   v ? pinScreen(v) : welcome();
 }
 function welcome() {
@@ -85,7 +86,8 @@ function fresh() { return { v: 2, movs: [], cfg: { cuentas: [{ n: 'BCP Presupues
 async function afterOpen(o, vault) {
   S.D = o.data; S.dek = o.dek; S.pinWrap = o.pinWrap; S.bio = vault?.bio || null; S.D.meta ??= {};
   if (S.D.cfg.cuotas?.length) ensureSubs();
-  recompute(); if (S.D.cfg.cuotas?.length && genCuotas()) { recompute(false); save(); } if (o.migrated) await persist(); unlocked();
+  recompute(); if (S.D.cfg.cuotas?.length && genCuotas()) { recompute(false); save(); }
+  setTimeout(() => limpiarHuerfanas().catch(() => { }), 4000); if (o.migrated) await persist(); unlocked();
 }
 function pinScreen(vault) {
   const bio = vault.bio && window.PublicKeyCredential;
@@ -158,7 +160,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) hidde
 let tt;
 function toast(m, undo) { const tw = $('toast'), dl = $('dlg'); if (dl?.open) { if (tw.parentNode !== dl) dl.appendChild(tw); } else if (tw.parentNode !== document.body) document.body.appendChild(tw); $('t-msg').textContent = m; const b = $('t-btn'); b.hidden = !undo; b.onclick = () => { b.hidden = true; $('toast').style.display = 'none'; undo(); }; $('toast').style.display = 'flex'; clearTimeout(tt); tt = setTimeout(() => $('toast').style.display = 'none', undo ? 6000 : 3500); }
 function dialog(html, bind, sheet) { const d = $('dlg'); d.className = sheet ? 'sheet' : ''; $('dlg-in').innerHTML = html; bind?.(d); if (!d.open) d.showModal(); return d; }
-function ask(t, body, yes, fn) { dialog(`<h3>${esc(t)}</h3><p class="sm">${esc(body)}</p><div class="row"><button class="pri" id="d-yes">${esc(yes)}</button><button id="d-no">Cancelar</button></div>`, d => { $('d-yes').onclick = () => { d.close(); fn(); }; $('d-no').onclick = () => d.close(); }); }
+function ask(t, body, yes, fn, no) { dialog(`<h3>${esc(t)}</h3><p class="sm">${esc(body)}</p><div class="row"><button class="pri" id="d-yes">${esc(yes)}</button><button id="d-no">Cancelar</button></div>`, d => { let si = false; $('d-yes').onclick = () => { si = true; d.close(); fn(); }; $('d-no').onclick = () => d.close(); if (no) d.addEventListener('close', () => { if (!si) no(); }, { once: true }); }); }
 $('dlg').addEventListener('click', e => { if (e.target === $('dlg')) $('dlg').close(); if (e.target.closest('[data-close]')) $('dlg').close(); });
 const cuentas = () => C().cuentas.map(c => c.n);
 const subsList = () => C().subs.map(s => s.s);
@@ -474,9 +476,14 @@ async function huellas() {
   if (cambio) save(); return hs;
 }
 async function addFotos(files, day) {
-  navigator.storage?.persist?.().catch(() => { });
+  navigator.storage?.persist?.().catch(() => { }); S.fxBusy = true; try { return await addFotos2(files, day); } finally { S.fxBusy = false; }
+}
+async function addFotos2(files, day) {
   let n = 0, sin = 0, rep = 0, esp = 0; const dias = new Set(), llenos = new Set(); const t0 = today();
-  toast('Revisando fotos repetidas…'); const hs = await huellas();
+  // ¿alcanza el espacio? (cada foto ocupa ~0.5 MB en Dodo)
+  try { const e = await navigator.storage?.estimate?.(); if (e?.quota) { const libre = (e.quota - e.usage) / 1e6, nec = files.length * 0.6;
+    if (libre < nec && !(await new Promise(r => ask('Puede que no alcance el espacio', `Estas ${files.length} fotos necesitan unos ${Math.ceil(nec)} MB y Dodo tiene libres unos ${Math.floor(libre)} MB. Si el iPhone se llena, Dodo para y guarda lo avanzado. Mejor libera espacio o agrégalas por partes (un mes a la vez).`, 'Probar igual', () => r(true), () => r(false))))) return { n: 0, sin: 0, rep: 0, esp: 0, dias: [], llenos: [], cancel: true }; } } catch { }
+  toast('Revisando fotos repetidas…'); const hs = await huellas(); let lleno = false, k = 0;
   for (const [i, f] of [...files].entries()) {
     if (!/^image\//.test(f.type) && !/\.(jpe?g|png|heic|heif|webp|gif)$/i.test(f.name)) continue;
     toast(`Guardando fotos… ${i + 1} de ${files.length}`);
@@ -486,13 +493,21 @@ async function addFotos(files, day) {
       let d = day; if (!d) { d = await fileDate(f); if (d && d > t0) d = null; }
       const x = d ? (FX()[d] ??= { ph: [] }) : null; if (x) x.ph ??= [];
       const big = await shrinkBmp(bmp, 1800, 0.88); bmp.close?.();
-      const id = uid(); await kvSet('ph:' + id, await encBin(await big.b.arrayBuffer())); await kvSet('th:' + id, await encBin(tb));
+      const id = uid(); try { await kvSet('ph:' + id, await encBin(await big.b.arrayBuffer())); await kvSet('th:' + id, await encBin(tb)); } catch (e) { await kvDel('ph:' + id).catch(() => { }); lleno = true; break; }
       const rec = { id, w: big.w, h: big.h, hh: h }; hs.add(h);
       if (x && x.ph.length < FOTO_MAX) { x.ph.push(rec); n++; dias.add(d); } else if (x) { SIN().push({ ...rec, nm: (f.name || '').slice(0, 40), fd: d }); esp++; llenos.add(d); } else { SIN().push({ ...rec, nm: (f.name || '').slice(0, 40) }); sin++; }
+      if (++k % 10 === 0) await persist().catch(() => { lleno = true; }); // guarda lo avanzado cada 10 fotos: si algo falla, no se pierde
+      if (lleno) break;
     } catch { toast('Una foto no se pudo leer'); }
   }
-  save(); return { n, sin, rep, esp, dias: [...dias].sort(), llenos: [...llenos] };
+  try { await persist(); } catch { } save();
+  if (lleno) setTimeout(() => dialog(`<h3>📱 Tu iPhone se quedó sin espacio</h3><p class="sm">Dodo paró y <b>guardó lo avanzado</b> (${n + sin + esp} fotos). Libera espacio (Ajustes → General → Almacenamiento del iPhone) y vuelve a elegir las <b>mismas fotos</b>: Dodo salta las que ya guardó.</p><button class="pri" data-close>Entendido</button>`), 400);
+  return { n, sin, rep, esp, lleno, dias: [...dias].sort(), llenos: [...llenos] };
 }
+// fotos guardadas cuyo registro se perdió (p. ej. si el iPhone se llenó a mitad de una carga): ocupan espacio sin verse → se borran
+async function limpiarHuerfanas() { if (S.fxBusy) return 0; const ok = new Set(); for (const x of Object.values(FX())) for (const p of x.ph || []) ok.add(p.id); for (const p of SIN()) ok.add(p.id);
+  let n = 0; for (const pre of ['ph:', 'th:']) for (const k of await kvKeys(pre)) if (!ok.has(String(k).slice(3))) { await kvDel(k); n++; }
+  if (n) console.log('Dodo: limpié', n, 'archivos de fotos sin registro'); return n; }
 async function delFoto(id) { for (const k of ['ph:', 'th:']) { await kvDel(k + id); const u = phURL.get(k + id); if (u) { URL.revokeObjectURL(u); phURL.delete(k + id); } } }
 /* collage: 1 foto = toda la página; si no, 2 columnas (la 1.ª con la mitad redondeada hacia arriba), como en tu agenda */
 /* collage SIN recortar ni estirar, tipo álbum: prueba todas las formas de partir la hoja (bloques lado a lado o uno encima
@@ -558,7 +573,7 @@ function fotoDia(d, back) {
     if ($('fx-mv')) $('fx-mv').onclick = () => { const nd = $('fx-mvd').value; if (!/^\d{4}-\d{2}-\d{2}$/.test(nd) || nd === d) return toast('Primero toca la fecha y elige el día al que va la foto'); const y2 = (FX()[nd] ??= { ph: [] }); y2.ph ??= []; keep(); const [p] = x.ph.splice(sel, 1); const full = y2.ph.length >= FOTO_MAX; if (full) SIN().push({ ...p, fd: nd }); else y2.ph.push(p); sel = -1; commit(); draw(); toast(full ? `El ${dshort(nd)} estaba lleno: la foto quedó ⏳ esperando lugar en ese día` : `Foto movida al ${dshort(nd)} ✓`); };
     if ($('fx-tosin')) $('fx-tosin').onclick = () => { keep(); const [p] = x.ph.splice(sel, 1); SIN().push(p); sel = -1; commit(); draw(); toast('Foto pasada a «📥 Fotos sin fecha»'); };
     if ($('fx-l1')) { $('fx-l1').onclick = () => mv(-1); $('fx-r1').onclick = () => mv(1); $('fx-del').onclick = async () => { keep(); const [p] = x.ph.splice(sel, 1); sel = -1; await delFoto(p.id); commit(); draw(); toast('Foto quitada de Dodo (sigue en tu galería)'); }; }
-    if ($('fx-in')) $('fx-in').onchange = async e => { keep(); FX()[d] = x; const files = [...e.target.files]; if (!files.length) return; const r = await addFotos(files, d); sel = -1; ws = -1; draw(); toast(`${r.n} foto${r.n === 1 ? '' : 's'} lista${r.n === 1 ? '' : 's'} ✓` + (r.esp ? ` · ${r.esp} no entraron (máx. ${FOTO_MAX}): quedaron ⏳ esperando aquí abajo` : '') + (r.rep ? ` · ${r.rep} repetida${r.rep === 1 ? '' : 's'}, no la${r.rep === 1 ? '' : 's'} agregué` : '')); };
+    if ($('fx-in')) $('fx-in').onchange = async e => { keep(); FX()[d] = x; const files = [...e.target.files]; if (!files.length) return; const r = await addFotos(files, d); sel = -1; ws = -1; draw(); if (r.cancel) return; toast(`${r.n} foto${r.n === 1 ? '' : 's'} lista${r.n === 1 ? '' : 's'} ✓` + (r.esp ? ` · ${r.esp} no entraron (máx. ${FOTO_MAX}): quedaron ⏳ esperando aquí abajo` : '') + (r.rep ? ` · ${r.rep} repetida${r.rep === 1 ? '' : 's'}, no la${r.rep === 1 ? '' : 's'} agregué` : '')); };
     $('fx-ok').onclick = () => { commit(); dl.close(); toast('Día guardado ✓'); (back || render)(); };
   }, true); hydratePh($('dlg-in')); };
   draw();
@@ -647,7 +662,8 @@ async function backupFotos(ym) {
   parts.push(']}');
   await shareFile(new File(parts, `Dodo_fotos_${ym}.json`, { type: 'application/json' }), 'Respaldo de fotos listo ✓', () => { (C().fotosResp ??= {})[ym] = ids.length; save(); render(); });
 }
-async function restoreFotos(file) {
+async function restoreFotos(file) { S.fxBusy = true; try { return await restoreFotos2(file); } finally { S.fxBusy = false; } }
+async function restoreFotos2(file) {
   let o; try { o = JSON.parse(await file.text()); } catch { return toast('Ese archivo no es un respaldo de fotos'); }
   if (!o?.dodoFotos || !Array.isArray(o.items)) return toast('Ese archivo no es un respaldo de fotos');
   const it = o.items.map(z => ({ k: z.k, v: { iv: ub64(z.iv), ct: ub64(z.ct).buffer } }));
@@ -672,7 +688,7 @@ function fotosClick(e) {
   return false;
 }
 function fotosChange(e) {
-  if (e.target.id === 'fx-bulk') { const f = [...e.target.files]; if (!f.length) return true; addFotos(f, null).then(r => { renderMetas(); toast(`${r.n} fotos en ${r.dias.length} día${r.dias.length === 1 ? '' : 's'}${r.rep ? ` · ${r.rep} repetidas (no las agregué)` : ''}${r.sin ? ` · ${r.sin} sin fecha: te las dejo en «📥 Fotos sin fecha»` : ''}${r.esp ? ` · ⏳ ${r.esp} esperan lugar en ${r.llenos.length} día${r.llenos.length === 1 ? '' : 's'} lleno${r.llenos.length === 1 ? '' : 's'} (ábrelo para cambiarlas)` : ''}`); }); return true; }
+  if (e.target.id === 'fx-bulk') { const f = [...e.target.files]; if (!f.length) return true; addFotos(f, null).then(r => { renderMetas(); if (r.cancel) return; toast(`${r.n} fotos en ${r.dias.length} día${r.dias.length === 1 ? '' : 's'}${r.rep ? ` · ${r.rep} repetidas (no las agregué)` : ''}${r.sin ? ` · ${r.sin} sin fecha: te las dejo en «📥 Fotos sin fecha»` : ''}${r.esp ? ` · ⏳ ${r.esp} esperan lugar en ${r.llenos.length} día${r.llenos.length === 1 ? '' : 's'} lleno${r.llenos.length === 1 ? '' : 's'} (ábrelo para cambiarlas)` : ''}`); }); return true; }
   if (e.target.id === 'fx-rest') { const f = e.target.files[0]; if (f) restoreFotos(f); return true; }
   return false;
 }
@@ -1731,7 +1747,7 @@ document.addEventListener('click', e => { const s = e.target.closest('#v-hoy [da
 /* ---------- MÁS ---------- */
 function renderMas() {
   const c = C(), lb = S.D.meta?.lastBackup;
-  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v9.3 · 27 dic 2026</span></div><div class="menu">
+  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v9.4 · 27 dic 2026</span></div><div class="menu">
   <div class="card"><h3>☁ Respaldo</h3><p class="sm sl" style="margin:0">${lb ? 'Último: ' + esc(new Date(lb).toLocaleString('es-PE')) : 'Aún no respaldas.'} Se guarda un archivo cifrado con tu PIN. En el menú elige la app <b>OneDrive</b> → E.C.</p><button class="pri" id="x-bk">Respaldar ahora</button><button id="x-rs">Restaurar desde un respaldo</button><button class="ghost" id="x-patch">Cargar un complemento</button></div>
   <div class="card"><h3>📅 Calendario, fijos y cuotas</h3><p class="sm sl" style="margin:0">Manda a tu Calendario del iPhone las fechas importantes (pago de tarjetas, respaldo semanal, fijos, fotos, cierre del año y tu Agenda) para que tu iPhone te avise aunque no abras Dodo.${C().icsF ? ' Último envío: ' + esc(dshort(C().icsF)) + '. Si lo vuelves a enviar, borra antes el calendario anterior para no duplicar.' : ''}</p><button class="pri" data-ics>📅 Pasar fechas a mi Calendario</button><button data-fijosed>📌 Mis fijos del mes</button><button data-cuonew>🧾 Nueva compra en cuotas</button></div>
   <div class="card"><h3>📊 Excel</h3><p class="sm sl" style="margin:0">Descarga un Excel con el formato de tu Finanzas_Personales: Panel, Movimientos (mismas columnas), Gastos del mes, Resumen por año, Categorías, Comercios, Cuentas, Me deben, Diario, Presupuesto, Reglas y Config, con sus colores.</p><button class="pri" id="x-xl">Descargar Excel</button><button id="x-paste">Pegar filas desde Excel o del banco</button></div>
