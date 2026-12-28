@@ -1805,7 +1805,7 @@ document.addEventListener('click', e => { const s = e.target.closest('#v-hoy [da
 /* ---------- MÁS ---------- */
 function renderMas() {
   const c = C(), lb = S.D.meta?.lastBackup;
-  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v9.9.2 · 28 dic 2026</span></div><div class="menu">
+  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v9.9.3 · 28 dic 2026</span></div><div class="menu">
   <div class="card"><h3>☁ Respaldo</h3><p class="sm sl" style="margin:0">${lb ? 'Último: ' + esc(new Date(lb).toLocaleString('es-PE')) : 'Aún no respaldas.'} Se guarda un archivo cifrado con tu PIN. En el menú elige la app <b>OneDrive</b> → E.C.</p><button class="pri" id="x-bk">Respaldar ahora</button><button id="x-rs">Restaurar desde un respaldo</button><button class="ghost" id="x-patch">Cargar un complemento</button></div>
   <div class="card"><h3>📅 Calendario, fijos y cuotas</h3><p class="sm sl" style="margin:0">Manda a tu Calendario del iPhone las fechas importantes (pago de tarjetas, respaldo semanal, fijos, fotos, cierre del año y tu Agenda) para que tu iPhone te avise aunque no abras Dodo.${C().icsF ? ' Último envío: ' + esc(dshort(C().icsF)) + '. Si lo vuelves a enviar, borra antes el calendario anterior para no duplicar.' : ''}</p><button class="pri" data-ics>📅 Pasar fechas a mi Calendario</button><button data-fijosed>📌 Mis fijos del mes</button><button data-cuonew>🧾 Nueva compra en cuotas</button></div>
   <div class="card"><h3>📊 Excel</h3><p class="sm sl" style="margin:0">Descarga un Excel con el formato de tu Finanzas_Personales: Panel, Movimientos (mismas columnas), Gastos del mes, Resumen por año, Categorías, Comercios, Cuentas, Me deben, Diario, Presupuesto, Reglas y Config, con sus colores.</p><button class="pri" id="x-xl">Descargar Excel</button><button id="x-paste">Pegar filas desde Excel o del banco</button></div>
@@ -1876,7 +1876,7 @@ async function shareFile(file, okMsg, onDone) {
 }
 async function shareFile2(file, okMsg, onDone) {
   const fs = Array.isArray(file) ? file : [file];
-  try { if (navigator.canShare && navigator.canShare({ files: fs })) { await navigator.share({ files: fs, title: fs[0].name }); onDone?.(); return toast(okMsg); } } catch (e) { if (e.name === 'AbortError') return toast('Cancelado'); }
+  try { if (navigator.canShare && navigator.canShare({ files: fs })) { await navigator.share({ files: fs }); /* sin título: si no, el iPhone guarda además un archivo «texto» */ onDone?.(); return toast(okMsg); } } catch (e) { if (e.name === 'AbortError') return toast('Cancelado'); }
   try { for (const f of fs) { const url = URL.createObjectURL(f), a = document.createElement('a'); a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 8000); if (fs.length > 1) await new Promise(r => setTimeout(r, 600)); } onDone?.(); toast(okMsg); } catch { toast('Este navegador no deja guardar archivos. Abre Dodo desde su ícono.'); }
 }
 async function backup() {
