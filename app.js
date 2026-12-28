@@ -125,9 +125,11 @@ function newPin(data, keepDek) {
   $('pok').onclick = async () => {
     const a = $('pin1').value, b = $('pin2').value;
     if (!/^\d{6}$/.test(a)) return $('pmsg').textContent = 'Usa 6 números'; if (a !== b) return $('pmsg').textContent = 'No coinciden';
-    $('pmsg').textContent = 'Cifrando…';
-    S.dek = keepDek || rnd(32); S.pinWrap = await wrapPin(S.dek, a); S.bio = null;
-    S.D = data; S.D.meta ??= {}; recompute(); await persist(); unlocked(); toast('Listo. Tus datos están cifrados con tu PIN.');
+    $('pmsg').textContent = 'Cifrando…'; $('pok').disabled = true;
+    const lento = setTimeout(() => { $('pmsg').innerHTML = 'Sigue cifrando… si en 1 minuto no avanza, refresca la página y vuelve a restaurar.<br><span class="xs">En una <b>pestaña privada</b> de Safari a veces no deja guardar: prueba en una normal.</span>'; }, 20000);
+    try { S.dek = keepDek || rnd(32); S.pinWrap = await wrapPin(S.dek, a); S.bio = null;
+      S.D = data; S.D.meta ??= {}; recompute(); await persist(); clearTimeout(lento); unlocked(); toast('Listo. Tus datos están cifrados con tu PIN.'); }
+    catch (e) { clearTimeout(lento); $('pok').disabled = false; $('pmsg').innerHTML = `No se pudo guardar (${esc(e.message || e.name || 'error')}).<br><span class="xs">Si estás en una <b>pestaña privada</b>, prueba en una normal. Si no, libera espacio en tu iPhone y vuelve a intentar.</span>`; }
   };
 }
 function pickFile(cb) { const f = $('fileIn'); f.value = ''; f.onchange = async () => { const file = f.files[0]; if (!file) return; try { cb(JSON.parse(await file.text())); } catch { toast('Ese archivo no es un respaldo de Dodo'); } }; f.click(); }
@@ -437,7 +439,10 @@ async function encBin(buf) { const iv = rnd(12); const ct = await crypto.subtle.
 async function decBin(o) { return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: o.iv }, await dk(), o.ct)); }
 async function phUrl(id, big) { const k = (big ? 'ph:' : 'th:') + id; if (phURL.has(k)) return phURL.get(k); const o = await kvGet(k); if (!o) return ''; const u = URL.createObjectURL(new Blob([await decBin(o)], { type: 'image/jpeg' })); phURL.set(k, u); return u; }
 function phClear() { for (const u of phURL.values()) URL.revokeObjectURL(u); phURL.clear(); dkCache = dkFor = null; }
-async function hydratePh(root) { for (const im of (root || document).querySelectorAll('img[data-ph]:not([src])')) { let u = ''; try { u = await phUrl(im.dataset.ph, im.hasAttribute('data-big')); } catch { } if (u) im.src = u; else { im.src = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='; im.classList.add('miss'); im.title = 'Falta esta foto: carga tu respaldo de fotos'; } } }
+async function hydratePh(root) { for (const im of (root || document).querySelectorAll('img[data-ph]:not([src])')) { let u = ''; try { u = await phUrl(im.dataset.ph, im.hasAttribute('data-big')); } catch { } if (u) im.src = u; else { im.src = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='; im.classList.add('miss'); im.title = 'Falta esta foto: carga tu respaldo de fotos'; } }
+  // en el calendario: si faltan fotos (p. ej. en un iPhone nuevo antes de cargar sus respaldos), avisar qué hacer
+  const R = root || document, nm = R.querySelectorAll('.fx-day img.miss').length, cal = R.querySelector('.fx-cal');
+  if (cal && nm && !R.querySelector('#fx-missnote')) cal.insertAdjacentHTML('beforebegin', `<div id="fx-missnote" class="alert" style="background:#fff4d6;color:#101418">🔄 Los días con rayas tienen fotos que <b>aún no están en este iPhone</b>. Carga su respaldo: <button type="button" class="pri" data-fxrestgo style="margin-top:8px;width:100%">📂 Cargar respaldos de fotos</button></div>`); }
 function tiffDate(v, t) {
   try {
     const le = v.getUint16(t) === 0x4949, g16 = p => v.getUint16(t + p, le), g32 = p => v.getUint32(t + p, le);
@@ -1446,7 +1451,8 @@ function metasAho() {
 $('g-body').addEventListener('change', e => { fotosChange(e); });
 document.addEventListener('click', e => { if (e.target.closest('[data-fxsin2]')) fotosSin(); });
 document.addEventListener('click', e => { const dz = e.target.closest('[data-fxdiario]'); if (dz) { const k = dz.dataset.fxdiario; S.fxv = 'dia'; S.fxm = k.length === 4 ? (k === today().slice(0, 4) ? today().slice(0, 7) : k + '-12') : k; S.g = 'fx'; clearTimeout(stT); $('story').dataset.bg = ''; $('story').style.display = 'none'; document.body.style.overflow = ''; if (location.hash === '#metas') renderMetas(); else location.hash = 'metas'; return; } });
-document.addEventListener('click', e => { const h = e.target.closest('[data-fxhoy]'); if (h) return fotoDia(h.dataset.fxhoy); const b = e.target.closest('[data-fxbk]'); if (b) backupFotos(b.dataset.fxbk); });
+document.addEventListener('click', e => { if (e.target.closest('[data-fxrestgo]')) return $('fx-rest')?.click();
+  const h = e.target.closest('[data-fxhoy]'); if (h) return fotoDia(h.dataset.fxhoy); const b = e.target.closest('[data-fxbk]'); if (b) backupFotos(b.dataset.fxbk); });
 $('g-body').addEventListener('click', e => {
   const M = C().metas; const t = e.target;
   const gt = t.closest('[data-gt]'); if (gt) { S.g = gt.dataset.gt; return renderMetas(); }
@@ -1799,7 +1805,7 @@ document.addEventListener('click', e => { const s = e.target.closest('#v-hoy [da
 /* ---------- MÁS ---------- */
 function renderMas() {
   const c = C(), lb = S.D.meta?.lastBackup;
-  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v9.9 · 28 dic 2026</span></div><div class="menu">
+  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v9.9.2 · 28 dic 2026</span></div><div class="menu">
   <div class="card"><h3>☁ Respaldo</h3><p class="sm sl" style="margin:0">${lb ? 'Último: ' + esc(new Date(lb).toLocaleString('es-PE')) : 'Aún no respaldas.'} Se guarda un archivo cifrado con tu PIN. En el menú elige la app <b>OneDrive</b> → E.C.</p><button class="pri" id="x-bk">Respaldar ahora</button><button id="x-rs">Restaurar desde un respaldo</button><button class="ghost" id="x-patch">Cargar un complemento</button></div>
   <div class="card"><h3>📅 Calendario, fijos y cuotas</h3><p class="sm sl" style="margin:0">Manda a tu Calendario del iPhone las fechas importantes (pago de tarjetas, respaldo semanal, fijos, fotos, cierre del año y tu Agenda) para que tu iPhone te avise aunque no abras Dodo.${C().icsF ? ' Último envío: ' + esc(dshort(C().icsF)) + '. Si lo vuelves a enviar, borra antes el calendario anterior para no duplicar.' : ''}</p><button class="pri" data-ics>📅 Pasar fechas a mi Calendario</button><button data-fijosed>📌 Mis fijos del mes</button><button data-cuonew>🧾 Nueva compra en cuotas</button></div>
   <div class="card"><h3>📊 Excel</h3><p class="sm sl" style="margin:0">Descarga un Excel con el formato de tu Finanzas_Personales: Panel, Movimientos (mismas columnas), Gastos del mes, Resumen por año, Categorías, Comercios, Cuentas, Me deben, Diario, Presupuesto, Reglas y Config, con sus colores.</p><button class="pri" id="x-xl">Descargar Excel</button><button id="x-paste">Pegar filas desde Excel o del banco</button></div>
