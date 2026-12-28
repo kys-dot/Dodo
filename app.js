@@ -608,7 +608,8 @@ function fotosSin(back) {
     <div class="fx-sin">${L.map((p, i) => `<button type="button" class="fx-t" data-si="${i}" aria-pressed="${selS.has(p.id)}" aria-label="Foto ${i + 1}${p.nm ? ' ' + esc(p.nm) : ''}"><img data-ph="${esc(p.id)}" alt=""></button>`).join('')}</div>
     <p class="xs sl" style="margin:0">${selS.size ? `${selS.size} elegida${selS.size === 1 ? '' : 's'}` : 'Ninguna elegida'}</p>
     <div class="row" style="gap:6px;flex-wrap:nowrap"><input type="date" id="fs-d" value="${esc(S.fxLast || '')}" aria-label="Día" style="flex:1"><button type="button" class="pri" id="fs-mv">📅 Mover</button></div>
-    <button type="button" class="ghost" id="fs-del" style="color:var(--r)">🗑 Quitar las elegidas</button>` : ''}`, dl => {
+    <button type="button" class="ghost" id="fs-del" style="color:var(--r)">🗑 Quitar las elegidas</button>
+    <button type="button" class="ghost" data-fxbk="sin" style="margin-top:4px">☁ Respaldar estas ${L.length} fotos sin fecha${C().fotosRespSin === L.length ? ' ✓' : ''}</button><p class="xs sl" style="margin:0">El respaldo de cada mes ya no las incluye (así pesa menos). Cuando las ubiques en su día, entran en el respaldo de ese mes.</p>` : ''}`, dl => {
       dl.querySelectorAll('[data-fwd]').forEach(b => b.onclick = () => fotoDia(b.dataset.fwd, () => fotosSin(back)));
       if (!L.length) return;
       dl.querySelectorAll('[data-sg]').forEach(b => b.onclick = () => { const g = GR.get(b.dataset.sg); selS = new Set(g.ids); S.fxLast = g.d; draw(); setTimeout(() => dl.querySelector('.fx-t[aria-pressed="true"]')?.scrollIntoView({ block: 'center' }), 60); });
@@ -642,7 +643,7 @@ function fotosView() {
       <div class="f2"><label>Ancho (cm)<input id="fx-tw" inputmode="decimal" value="${fotoTam().w}"></label><label>Alto (cm)<input id="fx-th" inputmode="decimal" value="${fotoTam().h}"></label></div>
       <label>Tu nombre para tus Recuerdos (✨ Wrapped)<input id="fx-nom" maxlength="30" value="${esc(C().miNombre || '')}" placeholder="Ej. Ana"></label>
       <button type="button" id="fx-tsave">Guardar</button><button type="button" id="fx-test">🧪 PDF de prueba (casi sin tinta)</button>
-      <label class="btn" for="fx-rest">📂 Cargar un respaldo de fotos</label><input type="file" accept=".json,application/json" id="fx-rest" hidden>
+      <label class="btn" for="fx-rest">📂 Cargar respaldos de fotos</label><input type="file" accept=".json,application/json" id="fx-rest" multiple hidden>
       <p class="xs sl" style="margin:0" id="fx-uso"></p></div></details>
   </div>
   <p class="xs sl" style="margin-top:10px">🔒 Tus fotos se guardan cifradas con tu PIN solo en este iPhone. Respáldalas cada mes (☁): el respaldo de fotos va aparte del de tus finanzas.</p>`;
@@ -676,26 +677,38 @@ async function fotosPDFmes(ym) {
   if (!D.length) return toast('Ese mes no tiene fotos todavía');
   fotosPDF(D, `Mi_dia_${ym}.pdf`);
 }
+// Respaldo de fotos de un mes. Si son muchas, va en partes de 100 fotos (archivos de ~60 MB): así el iPhone no se queda sin memoria.
 async function backupFotos(ym) {
   const dias = Object.fromEntries(Object.entries(FX()).filter(([d, x]) => d.startsWith(ym) && x.ph?.length)), ids = Object.values(dias).flatMap(x => x.ph.map(p => p.id));
-  if (!ids.length) return toast('Ese mes no tiene fotos todavía');
-  const parts = [JSON.stringify({ dodoFotos: 1, ym, dias, sin: SIN() }).slice(0, -1) + ',"items":[']; let first = true, k2 = 0; const all = [...ids, ...SIN().map(p => p.id)];
-  for (const id of all) { toast(`Preparando respaldo… ${++k2} de ${all.length}`); for (const k of ['ph:', 'th:']) { const o = await kvGet(k + id); if (o) { parts.push((first ? '' : ',') + JSON.stringify({ k: k + id, iv: b64(o.iv), ct: b64(o.ct) })); first = false; } } }
-  parts.push(']}');
-  await shareFile(new File(parts, `Dodo_fotos_${ym}.json`, { type: 'application/json' }), 'Respaldo de fotos listo ✓', () => { (C().fotosResp ??= {})[ym] = ids.length; save(); render(); });
+  if (!ids.length && ym !== 'sin') return toast('Ese mes no tiene fotos todavía');
+  const sinM = ym === 'sin' ? SIN().filter(p => !p.fd) : SIN().filter(p => p.fd?.startsWith(ym)); // cada mes lleva solo sus fotos (y las que esperan lugar en ese mes)
+  const all = [...ids, ...sinM.map(p => p.id)], TOPE = 100, nP = Math.max(1, Math.ceil(all.length / TOPE)), files = []; let k2 = 0;
+  for (let q = 0; q < nP; q++) {
+    const ch = new Set(all.slice(q * TOPE, (q + 1) * TOPE));
+    const dq = Object.fromEntries(Object.entries(dias).map(([d, x]) => [d, { ...x, ph: x.ph.filter(p => ch.has(p.id)) }]).filter(([, x]) => x.ph.length));
+    const parts = [JSON.stringify({ dodoFotos: 1, ym, parte: q + 1, de: nP, dias: dq, sin: sinM.filter(p => ch.has(p.id)) }).slice(0, -1) + ',"items":[']; let first = true;
+    for (const id of ch) { toast(`Preparando respaldo… ${++k2} de ${all.length}`); for (const k of ['ph:', 'th:']) { const o = await kvGet(k + id); if (o) { parts.push(new Blob([(first ? '' : ',') + JSON.stringify({ k: k + id, iv: b64(o.iv), ct: b64(o.ct) })])); first = false; } } }
+    parts.push(']}');
+    const base = `Dodo_fotos_${ym === 'sin' ? 'sin-fecha' : ym}`; files.push(new File(parts, nP > 1 ? `${base}_parte${q + 1}de${nP}.json` : base + '.json', { type: 'application/json' }));
+  }
+  await shareFile(files, nP > 1 ? `Respaldo listo ✓ (${nP} archivos: guárdalos todos)` : 'Respaldo de fotos listo ✓', () => { if (ym === 'sin') C().fotosRespSin = sinM.length; else (C().fotosResp ??= {})[ym] = ids.length; save(); render(); });
 }
-async function restoreFotos(file) { S.fxBusy = true; try { return await restoreFotos2(file); } finally { S.fxBusy = false; } }
+async function restoreFotos(files) { files = [...(files.length != null ? files : [files])]; S.fxBusy = true; let N = 0, Y = 0, ok = 0;
+  try { for (const [i, f] of files.entries()) { if (files.length > 1) toast(`Cargando respaldo ${i + 1} de ${files.length}…`); const r = await restoreFotos2(f); if (r) { N += r.n; Y += r.ya; ok++; } } } finally { S.fxBusy = false; }
+  if (ok) toast(N ? `Listo ✓ ${N} foto${N === 1 ? '' : 's'} de vuelta en Dodo${Y > 0 ? ` · ${Y} ya estaban` : ''}${files.length > 1 ? ` (${ok} archivo${ok === 1 ? '' : 's'})` : ''}` : `Esos respaldos ya estaban completos en Dodo ✓ (${Y} fotos)`); }
 async function restoreFotos2(file) {
-  let o; try { o = JSON.parse(await file.text()); } catch { return toast('Ese archivo no es un respaldo de fotos'); }
-  if (!o?.dodoFotos || !Array.isArray(o.items)) return toast('Ese archivo no es un respaldo de fotos');
+  let o; try { o = JSON.parse(await file.text()); } catch { toast(`«${file.name}» no es un respaldo de fotos`); return null; }
+  if (!o?.dodoFotos || !Array.isArray(o.items)) { toast(`«${file.name}» no es un respaldo de fotos`); return null; }
   const it = o.items.map(z => ({ k: z.k, v: { iv: ub64(z.iv), ct: ub64(z.ct).buffer } }));
-  try { if (it[0]) await decBin(it[0].v); } catch { return toast('Ese respaldo es de otra Dodo (otra llave). Restaura primero tu respaldo de finanzas.'); }
+  try { if (it[0]) await decBin(it[0].v); } catch { toast('Ese respaldo es de otra Dodo (otra llave). Restaura primero tu respaldo de finanzas.'); return null; }
+  const antes = new Set(await kvKeys('ph:')), nuevas = it.filter(z => z.k.startsWith('ph:') && !antes.has(z.k)).length, nPh = it.filter(z => z.k.startsWith('ph:')).length; // cuántas fotos de verdad faltaban en este iPhone
   for (const z of it) await kvSet(z.k, z.v);
   const have = new Set([...Object.values(FX()).flatMap(x => (x.ph || []).map(q => q.id)), ...SIN().map(q => q.id)]); // si la moviste de día después del respaldo, no se duplica
   let n = 0; for (const [d, x] of Object.entries(o.dias || {})) { const cur = FX()[d] ??= { ph: [] }; cur.ph ??= []; for (const p of x.ph || []) if (!have.has(p.id)) { have.add(p.id); if (cur.ph.length < FOTO_MAX) { cur.ph.push(p); n++; } else SIN().push({ ...p, fd: d }); } for (const k of ['f', 'an', 'lu']) if (!cur[k] && x[k]) cur[k] = x[k]; }
   for (const p of o.sin || []) if (!have.has(p.id)) { have.add(p.id); SIN().push(p); n++; }
-  (C().fotosResp ??= {})[o.ym] = Math.max(C().fotosResp[o.ym] || 0, Object.values(o.dias || {}).reduce((s, x) => s + (x.ph?.length || 0), 0));
-  save(); renderMetas(); const ya = Math.round(it.length / 2) - n; toast(n ? `Listo ✓ ${n} foto${n === 1 ? '' : 's'} de ${MESL[+o.ym.slice(5) - 1]} ${o.ym.slice(0, 4)} de vuelta en Dodo${ya > 0 ? ` · ${ya} ya estaban` : ''}` : `Ese respaldo ya estaba completo en Dodo ✓ (${ya} fotos)`);
+  if (o.ym !== 'sin') (C().fotosResp ??= {})[o.ym] = Math.max(C().fotosResp[o.ym] || 0, Object.entries(FX()).filter(([d]) => d.startsWith(o.ym)).reduce((s, [, x]) => s + (x.ph?.length || 0), 0));
+  const lab = o.ym === 'sin' ? 'sin fecha' : `de ${MESL[+o.ym.slice(5) - 1]} ${o.ym.slice(0, 4)}`;
+  save(); renderMetas(); return { n: nuevas, ya: nPh - nuevas };
 }
 function fotosClick(e) {
   const t = e.target;
@@ -712,7 +725,7 @@ function fotosClick(e) {
 }
 function fotosChange(e) {
   if (e.target.id === 'fx-bulk') { const f = [...e.target.files]; if (!f.length) return true; addFotos(f, null).then(r => { renderMetas(); if (r.cancel) return; toast(`${r.n} fotos en ${r.dias.length} día${r.dias.length === 1 ? '' : 's'}${r.rep ? ` · ${r.rep} repetidas (no las agregué)` : ''}${r.sin ? ` · ${r.sin} sin fecha: te las dejo en «📥 Fotos sin fecha»` : ''}${r.esp ? ` · ⏳ ${r.esp} esperan lugar en ${r.llenos.length} día${r.llenos.length === 1 ? '' : 's'} lleno${r.llenos.length === 1 ? '' : 's'} (ábrelo para cambiarlas)` : ''}`); }); return true; }
-  if (e.target.id === 'fx-rest') { const f = e.target.files[0]; if (f) restoreFotos(f); return true; }
+  if (e.target.id === 'fx-rest') { const f = [...e.target.files]; e.target.value = ''; if (f.length) restoreFotos(f); return true; }
   return false;
 }
 function fotoHoyCard() {
@@ -1770,7 +1783,7 @@ document.addEventListener('click', e => { const s = e.target.closest('#v-hoy [da
 /* ---------- MÁS ---------- */
 function renderMas() {
   const c = C(), lb = S.D.meta?.lastBackup;
-  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v9.6 · 28 dic 2026</span></div><div class="menu">
+  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v9.8 · 28 dic 2026</span></div><div class="menu">
   <div class="card"><h3>☁ Respaldo</h3><p class="sm sl" style="margin:0">${lb ? 'Último: ' + esc(new Date(lb).toLocaleString('es-PE')) : 'Aún no respaldas.'} Se guarda un archivo cifrado con tu PIN. En el menú elige la app <b>OneDrive</b> → E.C.</p><button class="pri" id="x-bk">Respaldar ahora</button><button id="x-rs">Restaurar desde un respaldo</button><button class="ghost" id="x-patch">Cargar un complemento</button></div>
   <div class="card"><h3>📅 Calendario, fijos y cuotas</h3><p class="sm sl" style="margin:0">Manda a tu Calendario del iPhone las fechas importantes (pago de tarjetas, respaldo semanal, fijos, fotos, cierre del año y tu Agenda) para que tu iPhone te avise aunque no abras Dodo.${C().icsF ? ' Último envío: ' + esc(dshort(C().icsF)) + '. Si lo vuelves a enviar, borra antes el calendario anterior para no duplicar.' : ''}</p><button class="pri" data-ics>📅 Pasar fechas a mi Calendario</button><button data-fijosed>📌 Mis fijos del mes</button><button data-cuonew>🧾 Nueva compra en cuotas</button></div>
   <div class="card"><h3>📊 Excel</h3><p class="sm sl" style="margin:0">Descarga un Excel con el formato de tu Finanzas_Personales: Panel, Movimientos (mismas columnas), Gastos del mes, Resumen por año, Categorías, Comercios, Cuentas, Me deben, Diario, Presupuesto, Reglas y Config, con sus colores.</p><button class="pri" id="x-xl">Descargar Excel</button><button id="x-paste">Pegar filas desde Excel o del banco</button></div>
@@ -1827,8 +1840,16 @@ function changePin() {
   });
 }
 async function shareFile(file, okMsg, onDone) {
-  try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: file.name }); onDone?.(); return toast(okMsg); } } catch (e) { if (e.name === 'AbortError') return toast('Cancelado'); }
-  try { const url = URL.createObjectURL(file), a = document.createElement('a'); a.href = url; a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); onDone?.(); toast(okMsg); } catch { toast('Este navegador no deja guardar archivos. Abre Dodo desde su ícono.'); }
+  const fs = Array.isArray(file) ? file : [file], tam = fs.reduce((t, f) => t + f.size, 0), nom = fs.length > 1 ? `${fs.length} archivos` : fs[0].name;
+  // iPhone solo deja abrir «Compartir» justo después de un toque. Si preparar el archivo tomó tiempo, ese permiso ya venció
+  // (y sale «Cancelado»): entonces pedimos un toque más.
+  if (navigator.userActivation && !navigator.userActivation.isActive) return dialog(`<h3>✅ Listo</h3><p class="sm">${fs.length > 1 ? `Tus <b>${nom}</b> están preparados` : `Tu archivo <b>${esc(nom)}</b> está preparado`}${tam > 1e6 ? ` (${(tam / 1e6).toFixed(0)} MB)` : ''}. Tócalo para guardar${fs.length > 1 ? 'los' : 'lo'}.</p><button class="pri" id="sf-go" style="width:100%">📤 Guardar archivo</button><button data-close style="margin-top:6px;width:100%">Cancelar</button>`, d => { $('sf-go').onclick = () => { d.close(); shareFile2(file, okMsg, onDone); }; });
+  return shareFile2(file, okMsg, onDone);
+}
+async function shareFile2(file, okMsg, onDone) {
+  const fs = Array.isArray(file) ? file : [file];
+  try { if (navigator.canShare && navigator.canShare({ files: fs })) { await navigator.share({ files: fs, title: fs[0].name }); onDone?.(); return toast(okMsg); } } catch (e) { if (e.name === 'AbortError') return toast('Cancelado'); }
+  try { for (const f of fs) { const url = URL.createObjectURL(f), a = document.createElement('a'); a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 8000); if (fs.length > 1) await new Promise(r => setTimeout(r, 600)); } onDone?.(); toast(okMsg); } catch { toast('Este navegador no deja guardar archivos. Abre Dodo desde su ícono.'); }
 }
 async function backup() {
   const blob = await sealData({ ...S.D, movs: S.D.movs.map(strip) });
