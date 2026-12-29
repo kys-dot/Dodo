@@ -321,7 +321,7 @@ function renderHoy(nav) {
   al.push(last7Card());
   $('h-alerts').innerHTML = al.join('');
   const hs = S.D.movs.filter(m => m.f === today());
-  $('h-list').innerHTML = hs.length ? hs.map(mvRow).join('') : '<p class="sl sm">Nada anotado hoy todavía.</p>';
+  $('h-list').innerHTML = hs.length ? rowsHTML(hs) : '<p class="sl sm">Nada anotado hoy todavía.</p>';
   frecRender();
   if (nav || !$('f').contains(document.activeElement)) formSetup();
 }
@@ -346,13 +346,20 @@ function formSetup() {
   if (!S.dl) { const seen = new Set(); for (const m of S.D.movs.slice(0, 1500)) { const k = String(m.d).trim(); if (k) seen.add(k); if (seen.size > 400) break; } $('dl-desc').innerHTML = [...seen].map(s => opt(s)).join(''); S.dl = 1; }
   formPreview();
 }
+S.fsp = null; // partes del formulario (➗ dividir)
+function formSplitUI() { const w = $('f-splitw'); if (!w) return; const t = S.ft; w.hidden = t === 't'; const on = !!S.fsp && t !== 't';
+  $('f-subw').hidden = on || t === 't'; $('f-detw').hidden = on; $('f-split').textContent = on ? '✕ Ya no dividir' : '➗ Dividir en partes'; $('f-parts').hidden = !on;
+  if (on && !$('f-parts').ok) partsUI($('f-parts'), S.fsp, num($('f-monto').value), t, () => { if (S.fsp) $('f-prev').innerHTML = `➗ Se anota como <b>un solo movimiento</b> de ${esc(fmt(num($('f-monto').value) || 0))} repartido en <b>${S.fsp.length} partes</b>: cada parte cuenta en su subcategoría.`; }); if (!on) { $('f-parts').innerHTML = ''; delete $('f-parts').ok; } }
+$('f-split').onclick = () => { S.fsp = S.fsp ? null : [{ m: '', sm: $('f-sub').value, det: $('f-det').value }, { m: '', sm: '', det: '' }]; delete $('f-parts').ok; formSplitUI(); };
+$('f-monto').addEventListener('input', () => { if (S.fsp && $('f-parts').setTotal) $('f-parts').setTotal(num($('f-monto').value)); });
 function formMov() { const monto = num($('f-monto').value), t = S.ft; return { id: uid(), f: $('f-fecha').value || today(), c: $('f-cta').value, d: $('f-desc').value.trim(), cg: t === 'g' ? monto : 0, ab: t === 'i' ? monto : 0, sm: $('f-sub').value, det: $('f-det').value.trim(), ts: Date.now() }; }
 function formPreview() {
-  const t = S.ft; $('f-descw').hidden = t === 't'; $('f-subw').hidden = t === 't'; $('f-destw').hidden = t !== 't'; $('f-fechaw').hidden = t === 't'; $('f-fecha2w').hidden = t !== 't';
+  const t = S.ft; formSplitUI(); $('f-descw').hidden = t === 't'; $('f-subw').hidden = t === 't'; $('f-destw').hidden = t !== 't'; $('f-fechaw').hidden = t === 't'; $('f-fecha2w').hidden = t !== 't';
   $('f-ctal').textContent = t === 't' ? 'De la cuenta' : 'Cuenta';
   if ($('f-frec')) $('f-frec').hidden = t !== 'g' || !S.frec?.length;
   document.querySelectorAll('#f .seg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === t));
   if (t === 't') { $('f-prev').textContent = 'Se anotan dos movimientos (sale de una, entra a la otra) como «Transferencia entre cuentas propias»: no cuentan como gasto.'; $('f-rulew').hidden = true; return; }
+  if (S.fsp) { $('f-prev').innerHTML = `➗ Se anota como <b>un solo movimiento</b> de ${esc(fmt(num($('f-monto').value) || 0))} repartido en <b>${S.fsp.length} partes</b>: cada parte cuenta en su subcategoría.`; $('f-rulew').hidden = true; return; }
   const m = formMov(); if (!m.d) { $('f-prev').textContent = 'Escribe la descripción y Dodo la clasifica sola.'; $('f-rulew').hidden = true; return; }
   if (!(m.cg || m.ab)) m.cg = t === 'g' ? 1 : 0, m.ab = t === 'i' ? 1 : 0;
   const k = E.classify(S.P, m);
@@ -375,6 +382,7 @@ $('f').onsubmit = e => {
     S.D.movs.push({ id: uid(), f, c: a, d: 'Traslado a ' + b, cg: monto, ab: 0, sm: 'Transferencia entre cuentas propias', det, ts }, { id: uid(), f, c: b, d: 'Traslado desde ' + a, cg: 0, ab: monto, sm: 'Transferencia entre cuentas propias', det, ts: ts + 1 });
     changed(false); resetForm(); return toast('Traslado anotado'); }
   const m = formMov(); if (!m.d) return toast('Escribe la descripción');
+  if (S.fsp) { const box = $('f-parts'); if (!box.ok?.()) return toast('Las partes deben sumar el total y cada una tener monto'); const ps = mkParts(m, S.fsp, t); S.D.movs.push(...ps); changed(false); S.fsp = null; resetForm(); return toast(`Anotado en ${ps.length} partes ✓`, () => { const ids = new Set(ps.map(x => x.id)); S.D.movs = S.D.movs.filter(x => !ids.has(x.id)); changed(false); toast('Deshecho'); }); }
   const before = dayInfo(); let msg = 'Anotado';
   if (!$('f-rulew').hidden && $('f-rule').checked && m.sm) { C().reglas.unshift({ k: m.d, co: m.d, s: m.sm, cf: false }); m.sm = ''; msg += ' · aprendí la regla «' + m.d + '»'; S.D.movs.push(m); changed(true); }
   else { S.D.movs.push(m); changed(false); }
@@ -738,7 +746,7 @@ function fotosChange(e) {
 function fotoHoyCard() {
   const t0 = today(), x = FX()[t0], hy = `${+t0.slice(0, 4) - 1}-${t0.slice(5)}`, h = FX()[hy];
   const ph = x?.ph || [];
-  return `<div class="card" style="margin-top:12px"><div class="row sp"><h3 style="margin:0">📸 Tu día</h3><button type="button" class="ghost" data-fxhoy="${t0}" style="min-height:36px;padding:2px 12px">${ph.length ? 'Editar' : '＋ Fotos'}</button></div>${ph.length ? `<div class="fx-strip" data-fxhoy="${t0}">${ph.map(p => `<img data-ph="${esc(p.id)}" alt="">`).join('')}</div>${x.f ? `<p class="sm" style="margin:6px 0 0">«${esc(x.f)}»</p>` : ''}` : '<p class="sm sl" style="margin:4px 0 0">Elige hasta ${FOTO_MAX} fotos de hoy para tu Photo x Day.</p>'}${h?.ph?.length ? `<button type="button" class="ghost" data-fxhoy="${hy}" style="margin-top:8px;width:100%">✨ Ver hace un año, hoy</button>` : ''}</div>`;
+  return `<div class="card" style="margin-top:12px"><div class="row sp"><h3 style="margin:0">📸 Tu día</h3><button type="button" class="ghost" data-fxhoy="${t0}" style="min-height:36px;padding:2px 12px">${ph.length ? 'Editar' : '＋ Fotos'}</button></div>${ph.length ? `<div class="fx-strip" data-fxhoy="${t0}">${ph.map(p => `<img data-ph="${esc(p.id)}" alt="">`).join('')}</div>${x.f ? `<p class="sm" style="margin:6px 0 0">«${esc(x.f)}»</p>` : ''}` : `<p class="sm sl" style="margin:4px 0 0">Elige hasta ${FOTO_MAX} fotos de hoy para tu Photo x Day.</p>`}${h?.ph?.length ? `<button type="button" class="ghost" data-fxhoy="${hy}" style="margin-top:8px;width:100%">✨ Ver hace un año, hoy</button>` : ''}</div>`;
 }
 /* ---------- ✨ WRAPPED de Mi día (mes 'f:AAAA-MM' o año 'f:AAAA') y 📖 Diario ---------- */
 const MOODCOL = { '🥳': '#ffd84a', '😊': '#4cc38a', '😐': '#9aa4b2', '😴': '#7f9cf5', '😟': '#f6ad55', '😤': '#f56565', '😢': '#5a67d8' };
@@ -822,9 +830,61 @@ function aSus() {
 }
 function mvRow(m) {
   const k = m._k, sg = k.neto < 0 ? '−' : '+', cls = k.tipo === 'Ingreso' ? 'pos' : k.tipo === 'Gasto' ? '' : 'sl';
-  return `<button type="button" class="mv" data-id="${esc(m.id)}">${ico(k.sub, k.cat)}<span><b>${esc(k.co)}${k.alerta ? `<span class="badge">${esc(k.alerta.replace('⚠ ', ''))}</span>` : ''}</b><span class="s"><span class="tag" style="--tc:${catCol(k.cat)}">${esc(k.sub || '—')}</span> ${esc(dshort(m.f))} · ${esc(m.det ? m.det + ' · ' : '')}${esc(m.c)}</span></span><span class="a num ${cls}">${sg}${esc(fmt(Math.abs(k.neto)).replace(/^−?S\/ /, ''))}</span></button>`;
+  return `<button type="button" class="mv" data-id="${esc(m.id)}"${m.g ? ` data-g="${esc(m.g)}"` : ''}>${m.g ? '' : ''}${ico(k.sub, k.cat)}<span><b>${esc(k.co)}${m.g ? ` <span class="xs sl">➗ parte ${(m.gi || 0) + 1}/${m.gn || '?'}</span>` : ''}${k.alerta ? `<span class="badge">${esc(k.alerta.replace('⚠ ', ''))}</span>` : ''}</b><span class="s"><span class="tag" style="--tc:${catCol(k.cat)}">${esc(k.sub || '—')}</span> ${esc(dshort(m.f))} · ${esc(m.det ? m.det + ' · ' : '')}${esc(m.c)}</span></span><span class="a num ${cls}">${sg}${esc(fmt(Math.abs(k.neto)).replace(/^−?S\/ /, ''))}</span></button>`;
 }
-document.addEventListener('click', e => { const b = e.target.closest('.mv'); if (b) editMov(b.dataset.id); });
+document.addEventListener('click', e => { const b = e.target.closest('.mv'); if (b) return b.dataset.g ? splitEdit(b.dataset.g) : editMov(b.dataset.id); });
+/* ➗ MOVIMIENTO DIVIDIDO: un solo movimiento del banco repartido en partes (cada una con su monto, subcategoría y detalle).
+   Se guarda como partes enlazadas (g = grupo): el saldo y el cuadre ven la suma; presupuesto, ingresos y Me deben ven cada parte. */
+const gParts = g => S.D.movs.filter(x => x.g === g).sort((a, b) => (a.gi || 0) - (b.gi || 0));
+function mvRowG(P) { const m = P[0], net = r2(P.reduce((t, x) => t + x._k.neto, 0)), cls = P.every(x => x._k.tipo === 'Ingreso') ? 'pos' : '';
+  return `<button type="button" class="mv" data-id="${esc(m.id)}" data-g="${esc(m.g)}">${ico(m._k.sub, m._k.cat)}<span><b>${esc(m._k.co)} <span class="xs sl">➗ ${P.length} partes</span></b><span class="s">${P.map(x => `<span class="tag" style="--tc:${catCol(x._k.cat)}">${esc(x._k.sub || '—')} ${esc(fmt0(Math.abs(x._k.neto)))}</span>`).join(' ')} ${esc(dshort(m.f))} · ${esc(m.c)}</span></span><span class="a num ${cls}">${net < 0 ? '−' : '+'}${esc(fmt(Math.abs(net)).replace(/^−?S\/ /, ''))}</span></button>`; }
+// en listas: si están todas las partes, se ven como un solo movimiento
+function rowsHTML(L) { const cnt = {}; for (const m of L) if (m.g) cnt[m.g] = (cnt[m.g] || 0) + 1; const seen = new Set(); let h = '';
+  for (const m of L) { if (m.g && cnt[m.g] === gParts(m.g).length) { if (seen.has(m.g)) continue; seen.add(m.g); h += mvRowG(gParts(m.g)); } else h += mvRow(m); } return h; }
+function partsUI(box, P, total, tipo, onChange) {
+  const px = box.id === 'f-parts' ? 'f' : 'g'; // ids únicos (el formulario y la ventana de edición pueden existir a la vez)
+  const draw = () => { const sum = r2(P.reduce((t, x) => t + (num(x.m) || 0), 0)), falta = r2(total - sum);
+    box.innerHTML = `<p class="xs sl" style="margin:8px 0 4px">¿En cuántas partes? ${[2, 3, 4, 5].map(n => `<button type="button" class="chip" data-pn="${n}" style="border:0;cursor:pointer;font:inherit;font-weight:700;min-height:32px;${P.length === n ? 'background:var(--ink);color:var(--bg)' : ''}">${n}</button>`).join(' ')}</p>
+    ${P.map((x, i) => `<div style="padding:8px;border:1.5px solid var(--ln);border-radius:12px;margin-bottom:6px"><div class="row sp"><b class="sm">Parte ${i + 1}</b>${P.length > 2 ? `<button type="button" class="ghost xs" data-px="${i}" style="min-height:28px;padding:0 8px" aria-label="Quitar parte ${i + 1}">✕</button>` : ''}</div>
+      <div class="f2"><div><label for="${px}pm${i}">Monto</label><input id="${px}pm${i}" data-pm="${i}" inputmode="decimal" value="${x.m || ''}" placeholder="0.00"></div><div><label for="${px}ps${i}">Subcategoría</label><select id="${px}ps${i}" data-ps="${i}">${subOptions(x.sm, 'Automático')}</select></div></div>
+      <div><label for="${px}pd${i}">Detalle</label><input id="${px}pd${i}" data-pd="${i}" value="${esc(x.det || '')}" placeholder="${tipo === 'i' ? 'Ej. @Mamá si es devolución' : 'Ej. regalo · @Mamá si te lo devuelve'}"></div></div>`).join('')}
+    <button type="button" class="ghost xs" data-padd style="min-height:34px">＋ Otra parte</button>
+    <p class="sm pst" style="margin:6px 0 0;font-weight:700"></p>`;
+    st(); };
+  const st = () => { const sum = r2(P.reduce((t, x) => t + (num(x.m) || 0), 0)), falta = r2(total - sum), el = box.querySelector('.pst'); if (!el) return;
+    const cl = 'sm pst ' + (Math.abs(falta) < 0.005 && total > 0 ? 'pos' : 'neg'), tx = !(total > 0) ? 'Primero escribe el monto total arriba' : Math.abs(falta) < 0.005 ? `✓ Las partes suman el total (${fmt(total)})` : falta > 0 ? `Te faltan ${fmt(falta)} por repartir` : `Te pasaste ${fmt(-falta)} del total`;
+    if (el.className !== cl) el.className = cl; if (el.textContent !== tx) el.textContent = tx; onChange?.(); }; // solo si cambia: así la pantalla no salta al tocar Guardar
+  box.oninput = e => { const t = e.target; if (t.dataset.pm != null) P[+t.dataset.pm].m = t.value; if (t.dataset.pd != null) P[+t.dataset.pd].det = t.value; if (t.dataset.ps != null) P[+t.dataset.ps].sm = t.value; st(); };
+  box.addEventListener('focusout', e => { if (e.target.dataset.pm == null || !(total > 0)) return; const vac = P.filter(x => !(num(x.m) > 0)); if (vac.length !== 1) return; const resto = r2(total - P.reduce((t, x) => t + (num(x.m) || 0), 0)); if (resto > 0) { vac[0].m = resto.toFixed(2); const i = P.indexOf(vac[0]), inp = box.querySelector(`[data-pm="${i}"]`); if (inp) inp.value = vac[0].m; st(); } }); // la última parte vacía se llena sola con lo que falta
+  box.onchange = e => { const t = e.target; if (t.dataset.ps != null) { P[+t.dataset.ps].sm = t.value; st(); } };
+  box.onclick = e => { const n = e.target.closest('[data-pn]'); if (n) { const k = +n.dataset.pn; while (P.length < k) P.push({ m: '', sm: '', det: '' }); P.length = k; return draw(); }
+    const x = e.target.closest('[data-px]'); if (x) { P.splice(+x.dataset.px, 1); return draw(); } if (e.target.closest('[data-padd]')) { P.push({ m: '', sm: '', det: '' }); draw(); } };
+  box.setTotal = t => { total = t; const libre = P.filter(x => !(num(x.m) > 0)); if (libre.length === 1) { const resto = r2(total - P.reduce((s, x) => s + (num(x.m) || 0), 0)); if (resto > 0) { libre[0].m = resto.toFixed(2); return draw(); } } st(); };
+  box.ok = () => total > 0 && Math.abs(r2(total - P.reduce((t, x) => t + (num(x.m) || 0), 0))) < 0.005 && P.every(x => num(x.m) > 0);
+  draw(); return box;
+}
+function mkParts(base, P, tipo, g = uid()) { const n = P.length; return P.map((x, i) => ({ id: uid(), f: base.f, c: base.c, d: base.d, cg: tipo === 'g' ? r2(num(x.m)) : 0, ab: tipo === 'i' ? r2(num(x.m)) : 0, sm: x.sm || '', det: (x.det || '').trim(), g, gi: i, gn: n, ts: (base.ts || Date.now()) + i })); }
+function splitEdit(g, draft) {
+  const old = draft ? draft.movs : gParts(g); if (!old.length) return; const m = old[0], tipo = old.some(x => x.cg) ? 'g' : 'i';
+  const P = draft ? draft.P : old.map(x => ({ m: String(x.cg || x.ab), sm: x.sm || x._k?.sub || '', det: x.det || '' }));
+  const total0 = r2(P.reduce((t, x) => t + (num(x.m) || 0), 0));
+  dialog(`<div class="row sp"><h3>➗ Movimiento dividido</h3><button class="ghost" data-close aria-label="Cerrar">✕</button></div><p class="xs sl" style="margin:0">Un solo movimiento del banco, repartido en partes. Tu saldo y el cuadre ven el total; tu presupuesto e ingresos, cada parte.</p>
+  <div class="f2" style="margin-top:8px"><div><label for="g-f">Fecha</label><input id="g-f" type="date" value="${esc(m.f)}"></div><div><label for="g-c">Cuenta</label><select id="g-c">${cuentas().map(c => opt(c, c, c === m.c)).join('')}</select></div></div>
+  <div><label for="g-d">Descripción</label><input id="g-d" value="${esc(m.d)}"></div>
+  <div><label for="g-t">${tipo === 'g' ? 'Monto total del gasto' : 'Monto total del ingreso'}</label><input id="g-t" inputmode="decimal" value="${draft ? draft.total.toFixed(2) : total0.toFixed(2)}"></div>
+  <div id="g-parts"></div>
+  <div class="row" style="margin-top:8px"><button class="pri" id="g-ok" style="flex:1">Guardar</button><button class="del" id="g-del">Borrar</button></div>
+  <button class="ghost" id="g-un" style="margin-top:6px;width:100%">Unir en un solo movimiento</button>`, d => {
+    const box = partsUI($('g-parts'), P, num($('g-t').value), tipo);
+    $('g-t').oninput = () => box.setTotal(num($('g-t').value));
+    $('g-ok').onclick = () => { if (!box.ok()) return toast('Las partes deben sumar el total y cada una tener monto'); const base = { f: $('g-f').value || m.f, c: $('g-c').value, d: $('g-d').value.trim() || m.d, ts: m.ts };
+      S.D.movs = S.D.movs.filter(x => !old.includes(x)); S.D.movs.push(...mkParts(base, P, tipo, g)); d.close(); changed(false); toast('Cambios guardados ✓'); };
+    $('g-del').onclick = () => { const bk = old.slice(); S.D.movs = S.D.movs.filter(x => !old.includes(x)); d.close(); changed(false); toast('Movimiento borrado', () => { S.D.movs.push(...bk); bk.forEach(x => x._k = null); changed(false); }); };
+    $('g-un').onclick = () => { if (draft) return d.close(); const tot = r2(old.reduce((t, x) => t + (x.cg || x.ab), 0)), big = old.slice().sort((a, b) => (b.cg || b.ab) - (a.cg || a.ab))[0];
+      const one = { id: uid(), f: m.f, c: m.c, d: m.d, cg: tipo === 'g' ? tot : 0, ab: tipo === 'i' ? tot : 0, sm: big.sm || big._k?.sub || '', det: old.map(x => x.det).filter(Boolean).join(' · '), ts: m.ts };
+      S.D.movs = S.D.movs.filter(x => !old.includes(x)); S.D.movs.push(one); d.close(); changed(false); toast('Unido en un solo movimiento'); };
+  });
+}
 document.addEventListener('click', e => { const c = e.target.closest('[data-supe],[data-supc]'); if (!c) return; const F = (S.supF ??= { e: '', c: '' }); if (c.hasAttribute('data-supe')) F.e = c.dataset.supe; else F.c = c.dataset.supc; const y0 = scrollY; renderA(); scrollTo(0, y0); });
 function editMov(id) {
   const m = S.D.movs.find(x => x.id === id); if (!m) return; const k = m._k;
@@ -835,7 +895,9 @@ function editMov(id) {
   <div class="f2"><div><label for="e-cg">Cargo / Gasto</label><input id="e-cg" inputmode="decimal" value="${m.cg || ''}"></div><div><label for="e-ab">Abono / Ingreso</label><input id="e-ab" inputmode="decimal" value="${m.ab || ''}"></div></div>
   <div><label for="e-s">Subcategoría</label><select id="e-s">${subOptions(m.sm, 'Automático (por regla)')}</select>${m.ls && !m.sm ? `<div class="xs sl" style="margin-top:4px">Ahora: «${esc(m.ls)}» (de tu Excel). Si eliges otra, se cambia.</div>` : ''}</div>
   <div><label for="e-det">Detalle</label><input id="e-det" value="${esc(m.det)}"></div>
-  <div class="row"><button class="pri" id="e-ok" style="flex:1">Guardar</button><button class="del" id="e-del">Borrar</button></div>`, d => {
+  <div class="row"><button class="pri" id="e-ok" style="flex:1">Guardar</button><button class="del" id="e-del">Borrar</button></div>
+  ${(m.cg > 0) !== (m.ab > 0) && !m.nb && !m.cq ? '<button class="ghost" id="e-split" style="margin-top:6px;width:100%">➗ Dividir en partes</button>' : ''}`, d => {
+    if ($('e-split')) $('e-split').onclick = () => { const tipo = m.cg ? 'g' : 'i', tot = m.cg || m.ab; splitEdit(uid(), { movs: [m], total: tot, P: [{ m: String(tot), sm: m.sm || k.sub || '', det: m.det || '' }, { m: '', sm: '', det: '' }] }); };
     $('e-ok').onclick = () => {
       const n = { f: $('e-f').value, c: $('e-c').value, d: $('e-d').value, cg: Math.abs(num($('e-cg').value) || 0), ab: Math.abs(num($('e-ab').value) || 0), sm: $('e-s').value, det: $('e-det').value.trim() };
       const reclass = m.ls && (n.sm || n.d !== m.d); Object.assign(m, n); if (reclass) { delete m.ls; delete m.lc; delete m.lk; delete m.lt; delete m.ln; }
@@ -869,7 +931,8 @@ function renderMovs(nav) {
   $('m-n').textContent = L.length.toLocaleString('es-PE') + ' movimientos';
   $('m-tot').innerHTML = `<span>Gastos <b class="num">${esc(fmt(g))}</b></span><span>Ingresos <b class="num pos">${esc(fmt(i))}</b></span>`;
   let h = '', last = ''; const dsum = {}; for (const m of L.slice(0, S.limit)) if (m._k.gc) dsum[m.f] = (dsum[m.f] || 0) + m._k.gc;
-  for (const m of L.slice(0, S.limit)) { if (m.f !== last) { last = m.f; h += `<div class="day"><span>${esc(dlong(m.f))}</span><span class="num">${dsum[m.f] ? esc(fmt(-dsum[m.f])) : ''}</span></div>`; } h += mvRow(m); }
+  const Ls = L.slice(0, S.limit), byDay = []; for (const m of Ls) { if (m.f !== last) { last = m.f; byDay.push([m.f, []]); } byDay.at(-1)[1].push(m); }
+  for (const [f, D] of byDay) h += `<div class="day"><span>${esc(dlong(f))}</span><span class="num">${dsum[f] ? esc(fmt(-dsum[f])) : ''}</span></div>` + rowsHTML(D);
   $('m-list').innerHTML = h || '<p class="sl">No hay movimientos con estos filtros.</p>'; $('m-more').hidden = L.length <= S.limit;
 }
 function movFilter() {
@@ -1316,7 +1379,7 @@ function fijosEdit() { const L = FIJ().map(x => ({ ...x })), cs = cuentasAct();
 /* ================= ⚡ GASTOS FRECUENTES: un toque y queda anotado ================= */
 function frecuentes() {
   const desde = addDays(today(), -90), G = new Map(), no = new Set(C().frecNo || []);
-  for (const m of S.D.movs) { if (m.f < desde || m.nb || m.cq || m.fj || !(m._k.gc > 0) || m._k.per.length) continue; const sub = m.sm || m._k.sub, key = norm2(m.d) + '|' + m.c + '|' + sub; if (no.has(key)) continue;
+  for (const m of S.D.movs) { if (m.f < desde || m.nb || m.cq || m.fj || m.g || !(m._k.gc > 0) || m._k.per.length) continue; const sub = m.sm || m._k.sub, key = norm2(m.d) + '|' + m.c + '|' + sub; if (no.has(key)) continue;
     const o = G.get(key) || { key, d: m.d, c: m.c, sm: sub, n: 0, am: new Map(), last: '' }; o.n++; o.am.set(m._k.gc, (o.am.get(m._k.gc) || 0) + 1); if (m.f > o.last) o.last = m.f; G.set(key, o); }
   return [...G.values()].map(o => { const [a, c] = [...o.am].sort((x, y) => y[1] - x[1] || (y[0] < x[0] ? -1 : 1))[0]; return { ...o, m: a, mc: c }; }).filter(o => o.n >= 3 && o.mc >= 2).sort((a, b) => b.n - a.n || (a.last < b.last ? 1 : -1)).slice(0, 6);
 }
@@ -1805,7 +1868,7 @@ document.addEventListener('click', e => { const s = e.target.closest('#v-hoy [da
 /* ---------- MÁS ---------- */
 function renderMas() {
   const c = C(), lb = S.D.meta?.lastBackup;
-  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v9.9.3 · 28 dic 2026</span></div><div class="menu">
+  $('x-body').innerHTML = `<div class="row sp" style="margin-bottom:14px"><h2>Más</h2><span class="xs sl">Dodo v10 · 29 dic 2026</span></div><div class="menu">
   <div class="card"><h3>☁ Respaldo</h3><p class="sm sl" style="margin:0">${lb ? 'Último: ' + esc(new Date(lb).toLocaleString('es-PE')) : 'Aún no respaldas.'} Se guarda un archivo cifrado con tu PIN. En el menú elige la app <b>OneDrive</b> → E.C.</p><button class="pri" id="x-bk">Respaldar ahora</button><button id="x-rs">Restaurar desde un respaldo</button><button class="ghost" id="x-patch">Cargar un complemento</button></div>
   <div class="card"><h3>📅 Calendario, fijos y cuotas</h3><p class="sm sl" style="margin:0">Manda a tu Calendario del iPhone las fechas importantes (pago de tarjetas, respaldo semanal, fijos, fotos, cierre del año y tu Agenda) para que tu iPhone te avise aunque no abras Dodo.${C().icsF ? ' Último envío: ' + esc(dshort(C().icsF)) + '. Si lo vuelves a enviar, borra antes el calendario anterior para no duplicar.' : ''}</p><button class="pri" data-ics>📅 Pasar fechas a mi Calendario</button><button data-fijosed>📌 Mis fijos del mes</button><button data-cuonew>🧾 Nueva compra en cuotas</button></div>
   <div class="card"><h3>📊 Excel</h3><p class="sm sl" style="margin:0">Descarga un Excel con el formato de tu Finanzas_Personales: Panel, Movimientos (mismas columnas), Gastos del mes, Resumen por año, Categorías, Comercios, Cuentas, Me deben, Diario, Presupuesto, Reglas y Config, con sus colores.</p><button class="pri" id="x-xl">Descargar Excel</button><button id="x-paste">Pegar filas desde Excel o del banco</button></div>

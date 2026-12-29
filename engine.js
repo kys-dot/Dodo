@@ -44,7 +44,7 @@
         const v = w[1].replace(/,(?=\d{1,2}$)/, '.').replace(/,/g, '');
         if (/^-?\d+(\.\d+)?$/.test(v)) a = Math.abs(parseFloat(v));
       }
-      return { n, a };
+      return { n, a, x: a !== null };
     }).filter(p => p.n);
     if (!out.length) return [];
     const abs = Math.abs(neto);
@@ -87,8 +87,12 @@
     if (sub === 'Sin clasificar') alerta = '⚠ Sin regla';
     else if (cat === 'Por detallar') alerta = '⚠ Detallar';
     const s = P.subs.get(sub);
-    const gc = tipo === 'Gasto' ? -neto : 0;
-    const ic = tipo === 'Ingreso' ? neto : 0;
+    // gasto con parte de otra persona: «súper 200 · @Mamá 50» → 150 es gasto tuyo y 50 te deben
+    const perG = neto < 0 ? per.reduce((t, p) => t + (p.x ? p.a : 0), 0) : 0;
+    const gc = tipo === 'Gasto' ? Math.max(0, Math.round((-neto - perG) * 100) / 100) : 0;
+    // ingreso con parte de una persona: «@Mamá 330» en una mesada de 350 → 330 es devolución (Me deben) y solo 20 cuenta como ingreso tuyo
+    const perX = neto > 0 ? per.reduce((t, p) => t + (p.x ? p.a : 0), 0) : 0;
+    const ic = tipo === 'Ingreso' ? Math.max(0, Math.round((neto - perX) * 100) / 100) : 0;
     const hormiga = (tipo === 'Gasto' && neto < 0 && -neto <= (P.cfg.hormiga || 30) && s && s.h) ? -neto : 0;
     let medio = '';
     if (tipo === 'Gasto') {
