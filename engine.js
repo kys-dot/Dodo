@@ -102,7 +102,9 @@
       else if ((P.cfg.noTarj || []).includes(sub)) medio = 'Transferencia, efectivo o cargo';
       else medio = 'Tarjeta de débito';
     }
-    return { neto, co, sub, cat, tipo, nat, gc, ic, hormiga, per, alerta, rule: rule ? rule.i : 0, medio, y: +m.f.slice(0, 4), ym: m.f.slice(0, 7) };
+    // 📅 interés de otro mes (ej. el de diciembre que el banco abona el 2 de enero): tu saldo va por la fecha real; tus ingresos e intereses, por el mes al que pertenece
+    const ym = (m.mc && /^\d{4}-\d{2}$/.test(m.mc) && tipo === 'Ingreso') ? m.mc : m.f.slice(0, 7);
+    return { neto, co, sub, cat, tipo, nat, gc, ic, hormiga, per, alerta, rule: rule ? rule.i : 0, medio, y: +ym.slice(0, 4), ym, mo: +ym.slice(5, 7), mc: ym !== m.f.slice(0, 7) };
   }
 
   // Saldo de cada cuenta: desde su último «SALDO ANTERIOR» (apertura) en adelante
